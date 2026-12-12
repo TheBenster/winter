@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.K1rAQu.Machlator"
-    android:versionCode="274"
-    android:versionName="0.3.73">
+    android:versionCode="275"
+    android:versionName="0.3.74">
 
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -38,6 +38,9 @@
         android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.Machlator">
+
+        <!-- simpleperf from adb shell (0.3.74): CPU profiles of the game process without a debuggable build. -->
+        <profileable android:shell="true" />
 
         <!-- Android Game Mode: performance / battery modes for the system's game dashboard (GameActivity.reportGameState). -->
         <meta-data
