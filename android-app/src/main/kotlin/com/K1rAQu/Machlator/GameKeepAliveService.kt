@@ -54,6 +54,14 @@ class GameKeepAliveService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // The player swiped the game away in Recents (fork addition): the game ends as by Back twice (it may save first)
+    // instead of running on in the background with its sound.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(TAG, "task removed: quitting the game")
+        GameActivity.quitWithoutScreen(this, "its task was removed from Recents")
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             L10n.load(this)

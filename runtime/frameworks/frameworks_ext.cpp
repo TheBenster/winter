@@ -676,6 +676,13 @@ void register_extended_framework_shims(loader::SymbolResolver& resolver) {
         return copy;
     });
     reg_cf("_CFNumberGetValue", &cf_number_get_value);
+    // Fork additions for Rewired (The Long Dark), which P/Invokes them while it reads the HID pad's properties: a
+    // missing one threw EntryPointNotFoundException and Rewired dropped the pad after the first button press.
+    // CFNumberGetByteSize: the size of the value as stored here (int64 or double: 8; CFNumberGetValue converts).
+    reg_cf("_CFNumberGetByteSize", +[](void* number) -> long {
+        CfNumberValue v;
+        return cf_number_value(number, &v) ? 8 : 0;
+    });
     reg_cf("_CFGetTypeID", &cf_get_type_id);
     reg_cf("_CFArrayCreateMutable", &cf_array_create_mutable);
     reg_cf("_CFArrayAppendValue", &cf_array_append);

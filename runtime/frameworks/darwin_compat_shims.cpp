@@ -1,3 +1,4 @@
+#include "../darwin/darwin_crt.hpp"
 #include "darwin_compat_shims.hpp"
 
 #include <arpa/inet.h>
@@ -1210,20 +1211,41 @@ struct DarwinMallocZone {
     size_t (*pressure_relief)(DarwinMallocZone*, size_t);
 };
 size_t zone_size(DarwinMallocZone*, const void* p) { return p ? malloc_usable_size(const_cast<void*>(p)) : 0; }
-void* zone_malloc(DarwinMallocZone*, size_t n) { return std::malloc(n); }
-void* zone_calloc(DarwinMallocZone*, size_t a, size_t b) { return std::calloc(a, b); }
+void* zone_malloc(DarwinMallocZone*, size_t n) {
+    void* p = std::malloc(n);
+    darwin::heap_prof_alloc(p, n);
+    return p;
+}
+void* zone_calloc(DarwinMallocZone*, size_t a, size_t b) {
+    void* p = std::calloc(a, b);
+    darwin::heap_prof_alloc(p, a * b);
+    return p;
+}
 void* zone_valloc(DarwinMallocZone*, size_t n) {
     void* p = nullptr;
     return posix_memalign(&p, static_cast<size_t>(getpagesize()), n) == 0 ? p : nullptr;
 }
-void zone_free(DarwinMallocZone*, void* p) { std::free(p); }
-void* zone_realloc(DarwinMallocZone*, void* p, size_t n) { return std::realloc(p, n); }
+void zone_free(DarwinMallocZone*, void* p) {
+    darwin::heap_prof_free(p);
+    std::free(p);
+}
+void* zone_realloc(DarwinMallocZone*, void* p, size_t n) {
+    darwin::heap_prof_free(p);
+    void* q = std::realloc(p, n);
+    darwin::heap_prof_alloc(q ? q : (n ? p : nullptr), n);
+    return q;
+}
 void zone_destroy(DarwinMallocZone*) {}
 void* zone_memalign(DarwinMallocZone*, size_t align, size_t n) {
     void* p = nullptr;
-    return posix_memalign(&p, std::max<size_t>(align, sizeof(void*)), n) == 0 ? p : nullptr;
+    if (posix_memalign(&p, std::max<size_t>(align, sizeof(void*)), n) != 0) return nullptr;
+    darwin::heap_prof_alloc(p, n);
+    return p;
 }
-void zone_free_definite(DarwinMallocZone*, void* p, size_t) { std::free(p); }
+void zone_free_definite(DarwinMallocZone*, void* p, size_t) {
+    darwin::heap_prof_free(p);
+    std::free(p);
+}
 size_t zone_pressure_relief(DarwinMallocZone*, size_t) { return 0; }
 DarwinMallocZone* new_zone(const char* name) {
     auto* z = new DarwinMallocZone{};
@@ -2436,6 +2458,20 @@ int32_t ue4_iopm_assertion_create(void* type, uint32_t, void* name, uint32_t* id
     return 0;
 }
 int32_t ue4_iopm_assertion_release(uint32_t) { return 0; }
+// IOPMAssertionCreateWithDescription(type, name, details, reason, bundlePath, timeout, timeoutAction, &id) (fork
+// addition): Rewired (The Long Dark) takes one while a pad is used, to keep the screen awake. Missing, it threw in
+// every Rewired update and the pad's buttons never reached the game. Accepted as the ...WithName form above.
+int32_t iopm_assertion_create_with_description(void* type, void* name, void*, void*, void*, double, void*,
+                                               uint32_t* id) {
+    static std::atomic<uint32_t> s_next{0x1000};
+    static std::atomic<uint32_t> s_logged{0};
+    if (id) *id = s_next.fetch_add(1);
+    if (s_logged.fetch_add(1) < 4) {
+        MLR_LOGI(kTag, "IOPMAssertionCreateWithDescription(%s, '%s'): accepted", type ? cf_string_utf8(type).c_str() : "",
+                 name ? cf_string_utf8(name).c_str() : "");
+    }
+    return 0;
+}
 void* ue4_iops_copy_info() { return make_empty_dict(); }
 void* ue4_iops_copy_list(void*) { return make_array({}); }
 void* ue4_iops_get_description(void*, void*) { return nullptr; }
@@ -4124,6 +4160,7 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
     reg(io, "_IOMasterPort", &ue4_io_master_port);
     reg(io, "_IOPMAssertionCreateWithName", &ue4_iopm_assertion_create);
     reg(io, "_IOPMAssertionRelease", &ue4_iopm_assertion_release);
+    reg(io, "_IOPMAssertionCreateWithDescription", &iopm_assertion_create_with_description);
     reg(io, "_IOPSCopyPowerSourcesInfo", &ue4_iops_copy_info);
     reg(io, "_IOPSCopyPowerSourcesList", &ue4_iops_copy_list);
     reg(io, "_IOPSGetPowerSourceDescription", &ue4_iops_get_description);

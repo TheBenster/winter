@@ -1,5 +1,7 @@
 #include "darwin_abi.hpp"
 
+#include <dlfcn.h>
+#include <malloc.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <unistd.h>
@@ -11,8 +13,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "../core/logger.hpp"
+#include "darwin_crt.hpp"
 #include "../vfs/net_vfs.hpp"
 
 #ifndef PR_SET_VMA
@@ -206,6 +212,99 @@ void jit_region_remove(uintptr_t start, size_t len) {
         }
     }
 }
+
+namespace {
+// Fork diagnostics: bionic's malloc_iterate / malloc_disable / malloc_enable (libmemunreachable's interface; exported
+// by libc, not in the NDK headers), over the scudo mappings listed in /proc/self/maps.
+using IterateFn = int (*)(uintptr_t, size_t, void (*)(uintptr_t, size_t, void*), void*);
+constexpr size_t kInspectMax = 4096;
+struct InspectState {
+    size_t want = 0;
+    size_t n = 0;
+    uintptr_t chunk[kInspectMax];
+};
+void inspect_heap_chunks(size_t want) {
+    static auto iterate = reinterpret_cast<IterateFn>(dlsym(RTLD_DEFAULT, "malloc_iterate"));
+    static auto disable = reinterpret_cast<void (*)()>(dlsym(RTLD_DEFAULT, "malloc_disable"));
+    static auto enable = reinterpret_cast<void (*)()>(dlsym(RTLD_DEFAULT, "malloc_enable"));
+    if (!iterate || !disable || !enable) {
+        MLR_LOGW(kTag, "Heap chunks: malloc_iterate not found (%p %p %p)", reinterpret_cast<void*>(iterate),
+                 reinterpret_cast<void*>(disable), reinterpret_cast<void*>(enable));
+        return;
+    }
+    std::vector<std::pair<uintptr_t, uintptr_t>> ranges;
+    if (FILE* m = std::fopen("/proc/self/maps", "r")) {
+        char line[512];
+        while (std::fgets(line, sizeof(line), m)) {
+            if (!std::strstr(line, "scudo")) continue;
+            unsigned long long a = 0, b = 0;
+            if (std::sscanf(line, "%llx-%llx", &a, &b) == 2) ranges.emplace_back(a, b);
+        }
+        std::fclose(m);
+    }
+    static InspectState st;
+    st.want = want;
+    st.n = 0;
+    disable();
+    for (const auto& [a, b] : ranges) {
+        iterate(a, b - a, +[](uintptr_t base, size_t size, void* arg) {
+            auto* s = static_cast<InspectState*>(arg);
+            if (size == s->want && s->n < kInspectMax) s->chunk[s->n++] = base;
+        }, &st);
+    }
+    enable();
+    // Tally the first two words (as pointers into libraries where they are).
+    std::unordered_map<uintptr_t, size_t> w0, w1;
+    for (size_t i = 0; i < st.n; ++i) {
+        const auto* w = reinterpret_cast<const uintptr_t*>(st.chunk[i]);
+        ++w0[w[0]];
+        ++w1[w[1]];
+    }
+    auto describe = [](uintptr_t v) {
+        char buf[200];
+        Dl_info d{};
+        const uintptr_t clean = v & 0x0000FFFFFFFFFFFFull;
+        if (clean > 0x10000 && dladdr(reinterpret_cast<const void*>(clean), &d) && d.dli_fname) {
+            const char* slash = std::strrchr(d.dli_fname, '/');
+            std::snprintf(buf, sizeof(buf), "0x%llx=%s+0x%llx(%s)", static_cast<unsigned long long>(v),
+                          slash ? slash + 1 : d.dli_fname,
+                          static_cast<unsigned long long>(clean - reinterpret_cast<uintptr_t>(d.dli_fbase)),
+                          d.dli_sname ? d.dli_sname : "?");
+        } else {
+            std::snprintf(buf, sizeof(buf), "0x%llx", static_cast<unsigned long long>(v));
+        }
+        return std::string(buf);
+    };
+    auto top = [&](const std::unordered_map<uintptr_t, size_t>& m) {
+        std::vector<std::pair<size_t, uintptr_t>> v;
+        for (const auto& [k, n] : m) v.emplace_back(n, k);
+        std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::string out;
+        for (size_t i = 0; i < v.size() && i < 4; ++i) out += " " + describe(v[i].second) + " x" + std::to_string(v[i].first);
+        return out;
+    };
+    MLR_LOGI(kTag, "Heap chunks of %zu B: %zu found in %zu scudo mappings | word 0:%s | word 1:%s", want, st.n,
+             ranges.size(), top(w0).c_str(), top(w1).c_str());
+    for (size_t k = 0; k < st.n && k < 3; ++k) {
+        const auto* w = reinterpret_cast<const uintptr_t*>(st.chunk[st.n - 1 - k]);
+        std::string words;
+        char b[24];
+        for (int i = 0; i < 16; ++i) {
+            std::snprintf(b, sizeof(b), " %llx", static_cast<unsigned long long>(w[i]));
+            words += b;
+        }
+        MLR_LOGI(kTag, "Heap chunk %p (%zu B), first 16 words:%s", reinterpret_cast<const void*>(w), want, words.c_str());
+        std::string named;
+        for (int i = 0; i < 76; ++i) {
+            Dl_info d{};
+            const uintptr_t clean = w[i] & 0x0000FFFFFFFFFFFFull;
+            if (clean > 0x10000 && dladdr(reinterpret_cast<const void*>(clean), &d) && d.dli_fname)
+                named += " [" + std::to_string(i) + "]" + describe(w[i]);
+        }
+        if (!named.empty()) MLR_LOGI(kTag, "Heap chunk %p: words pointing into libraries:%s", reinterpret_cast<const void*>(w), named.c_str());
+    }
+}
+}  // namespace
 
 void jit_regions_protect(int prot) {
     std::lock_guard lock(g_jit_mtx);
@@ -504,6 +603,66 @@ extern "C" void darwin_log_memory_owners() {
              rss[kGuest] >> 10, swap[kGuest] >> 10, rss[kHeap] >> 10, swap[kHeap] >> 10, rss[kGpu] >> 10, swap[kGpu] >> 10,
              rss[kGameFiles] >> 10, rss[kOtherAnon] >> 10, swap[kOtherAnon] >> 10, rss[kOtherFiles] >> 10,
              lazy[kGuest] >> 10, lazy_other >> 10, madv[0] ? madv : "none so far");
+    // Fork diagnostics (marker machlator_heap_prof): which allocation sizes the host heap gained since the last
+    // report, from the allocator's own census (scudo malloc_info: live chunks by requested size).
+    if (heap_profile_on()) {
+        static std::unordered_map<size_t, size_t> s_prev;
+        char* buf = nullptr;
+        size_t len = 0;
+        FILE* f = open_memstream(&buf, &len);
+        if (f) {
+            malloc_info(0, f);
+            std::fclose(f);
+            std::unordered_map<size_t, size_t> cur;
+            size_t total = 0;
+            for (const char* q = buf; q && (q = std::strstr(q, "<alloc size=\"")) != nullptr;) {
+                char* e = nullptr;
+                const size_t sz = std::strtoull(q + 13, &e, 10);
+                const char* c = std::strstr(q, "count=\"");
+                if (!c) break;
+                const size_t n = std::strtoull(c + 7, nullptr, 10);
+                cur[sz] += n;
+                total += sz * n;
+                q = c + 7;
+            }
+            std::free(buf);
+            if (!s_prev.empty()) {
+                std::vector<std::pair<long long, size_t>> grow;  // bytes gained, size
+                for (const auto& [sz, n] : cur) {
+                    const auto it = s_prev.find(sz);
+                    const long long d = static_cast<long long>(n) - static_cast<long long>(it == s_prev.end() ? 0 : it->second);
+                    if (d > 0) grow.emplace_back(d * static_cast<long long>(sz), sz);
+                }
+                std::sort(grow.begin(), grow.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+                std::string line;
+                char item[96];
+                for (size_t i = 0; i < grow.size() && i < 12; ++i) {
+                    std::snprintf(item, sizeof(item), " %zuB x+%lld (+%.1f MiB)", grow[i].second,
+                                  grow[i].first / static_cast<long long>(grow[i].second), grow[i].first / 1048576.0);
+                    line += item;
+                }
+                MLR_LOGI(kTag, "Heap census (malloc_info): %zu MiB live in %zu sizes | grew most since the last report:%s",
+                         total >> 20, cur.size(), line.c_str());
+            } else {
+                MLR_LOGI(kTag, "Heap census (malloc_info): %zu MiB live in %zu sizes (%zu bytes of report)", total >> 20,
+                         cur.size(), len);
+            }
+            // The size that gained the most: what its live chunks hold (the first words of up to 4096 of them, named
+            // with dladdr when they point into a library: a vtable or a function names the owner).
+            size_t top_size = 0;
+            long long top_gain = 0;
+            for (const auto& [sz, n] : cur) {
+                const auto it = s_prev.find(sz);
+                const long long d = static_cast<long long>(n) - static_cast<long long>(it == s_prev.end() ? 0 : it->second);
+                if (d * static_cast<long long>(sz) > top_gain) {
+                    top_gain = d * static_cast<long long>(sz);
+                    top_size = sz;
+                }
+            }
+            s_prev = std::move(cur);
+            if (top_size && top_gain > (8ll << 20)) inspect_heap_chunks(top_size);
+        }
+    }
 }
 
 extern "C" void darwin_memset_pattern16(void* b, const void* pattern16, size_t len) {

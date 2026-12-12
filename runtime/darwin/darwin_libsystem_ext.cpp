@@ -1308,6 +1308,42 @@ int copyfile_impl(const char* from, const char* to, void* state, uint32_t flags)
     return rc;
 }
 
+// fcopyfile(from_fd, to_fd, state, flags): copyfile on open descriptors (fork addition). IL2CPP's File.Copy /
+// File.Replace on macOS opens both files itself and calls it; unresolved, it returned 0 and left the copy empty
+// (The Long Dark's saves and profile, written as <name>_temp and copied over: 0-byte files, "profile could not be
+// restored" on the next launch). The whole source is copied (from offset 0, its offset left alone) to the
+// destination's current offset; COPYFILE_STAT 2 copies the mode and times.
+int fcopyfile_impl(int from, int to, void* state, uint32_t flags) {
+    if (state) SYS_ONCE("fcopyfile", "a copyfile_state_t is not used: the call copies as with NULL");
+    struct stat st {};
+    if (::fstat(from, &st) != 0) return fail_host();
+    if (S_ISDIR(st.st_mode)) {
+        set_err(kDarwinEISDIR);
+        return -1;
+    }
+    if (flags & 8) {
+        std::vector<char> buf(1 << 20);
+        off_t pos = 0;
+        for (;;) {
+            const ssize_t n = ::pread(from, buf.data(), buf.size(), pos);
+            if (n < 0) return fail_host();
+            if (n == 0) break;
+            pos += n;
+            for (ssize_t done = 0; done < n;) {
+                const ssize_t w = ::write(to, buf.data() + done, static_cast<size_t>(n - done));
+                if (w < 0) return fail_host();
+                done += w;
+            }
+        }
+    }
+    if (flags & 2) {
+        ::fchmod(to, st.st_mode & 07777);
+        const timespec times[2] = {st.st_atim, st.st_mtim};
+        ::futimens(to, times);
+    }
+    return 0;
+}
+
 // --- uname, confstr, getpwuid -----------------------------------------------------------------------------------------
 // struct utsname on Darwin: five fields of 256 characters. The values are the macOS this runtime presents (sysctl
 // kern.ostype / kern.osrelease / kern.version / hw.machine, darwin_sysctl_env.cpp).
@@ -2430,6 +2466,7 @@ void register_libsystem_ext(loader::SymbolResolver& resolver) {
     reg(sys, "_fsctl", &fsctl_impl);
     reg(sys, "_clonefile", &clonefile_impl);
     reg(sys, "_copyfile", &copyfile_impl);
+    reg(sys, "_fcopyfile", &fcopyfile_impl);
     reg(sys, "_fopen$DARWIN_EXTSN", &darwin_fopen);
 
     // System, users, time

@@ -34,6 +34,7 @@
 #include <mutex>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -54,7 +55,8 @@ constexpr int32_t kIOReturnUnsupported = static_cast<int32_t>(0xE00002C7);
 
 // IOHIDElementType / IOHIDElementCollectionType / IOHIDReportType / IOHIDValueScaleType.
 constexpr uint32_t kTypeMisc = 1, kTypeButton = 2, kTypeCollection = 513;
-constexpr uint32_t kCollectionApplication = 1;
+constexpr uint32_t kCollectionPhysical = 0, kCollectionApplication = 1;
+constexpr uint32_t kUsagePointer = 0x01;
 constexpr uint32_t kReportInput = 0, kReportOutput = 1;
 constexpr uint32_t kScaleCalibrated = 0, kScalePhysical = 1;
 
@@ -228,6 +230,11 @@ struct ManagerObj : objc::ObjcObject {
     void* report_ctx = nullptr;
     bool open = false;
     bool announced = false;  // the matching callback has been given the device
+    // Fork fix (2026-12-12): this manager's IOHIDDeviceRef of the pad (device_for_locked). On macOS every manager has
+    // device objects of its own; with one shared object The Long Dark's Rewired and Unity's HID joystick code (both
+    // based on Apple's HID Utilities) kept their queues in the same "DeviceQueueRef" property, Rewired's overwrote
+    // Unity's, and Unity's legacy input never saw the pad ("press any key" screens did not take a pad button).
+    struct DeviceObj* dev = nullptr;
     Scheduled sched;
     std::deque<ValueObj*> values;  // +1 each
     std::deque<Report> reports;
@@ -236,6 +243,7 @@ struct ManagerObj : objc::ObjcObject {
 };
 
 struct QueueObj : objc::ObjcObject {
+    struct DeviceObj* device = nullptr;  // the device it was created for (IOHIDQueueGetDevice)
     long depth = 8;
     bool started = false;
     std::vector<ElementObj*> elements;
@@ -264,7 +272,10 @@ struct DeviceObj : objc::ObjcObject {
 
 std::mutex g_mtx;  // everything below; never held while a callback of the game runs
 std::condition_variable g_queue_cv;
-DeviceObj* g_device = nullptr;
+DeviceObj* g_device = nullptr;  // the first device object: the elements and the input report live here
+std::vector<DeviceObj*> g_devices;  // g_device and the per-manager clones (never freed)
+std::vector<ElementObj*> g_inputs;  // buttons (kButtons order), then axes (kAxes order): what hid_gamepad_feed sets
+std::vector<std::string> g_builtin_keys;
 bool g_attached = false;
 std::vector<ManagerObj*> g_managers;  // alive ones (unretained; removed by their dtor)
 std::vector<QueueObj*> g_queues;
@@ -299,6 +310,7 @@ constexpr AxisDef kAxes[kAxisCount] = {
 // The report descriptor of that layout (kIOHIDReportDescriptorKey).
 constexpr uint8_t kDescriptor[] = {
     0x05, 0x01, 0x09, 0x05, 0xA1, 0x01,              // Generic Desktop, Game Pad, Collection (Application)
+    0xA1, 0x00,                                      //  Collection (Physical)
     0x75, 0x08, 0x95, 0x02, 0x81, 0x01,              //   2 bytes constant: report type, length
     0x05, 0x09, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01,  //   Button page, logical 0..1, 1 bit
     0x09, 0x0C, 0x09, 0x0D, 0x09, 0x0E, 0x09, 0x0F,  //   dpad up, down, left, right
@@ -312,9 +324,14 @@ constexpr uint8_t kDescriptor[] = {
     0x75, 0x08, 0x95, 0x01, 0x09, 0x32, 0x81, 0x02,  //   Z (left trigger)
     0x09, 0x35, 0x81, 0x02,                          //   Rz (right trigger)
     0x16, 0x00, 0x80, 0x26, 0xFF, 0x7F, 0x75, 0x10,  //   logical -32768..32767, 16 bits
-    0x09, 0x30, 0x81, 0x02, 0x09, 0x31, 0x81, 0x02,  //   X, Y (left stick, +Y down)
-    0x09, 0x33, 0x81, 0x02, 0x09, 0x34, 0x81, 0x02,  //   Rx, Ry (right stick)
+    0x09, 0x01, 0xA1, 0x00,                          //   Pointer, Collection (Physical)
+    0x09, 0x30, 0x81, 0x02, 0x09, 0x31, 0x81, 0x02,  //     X, Y (left stick, +Y down)
+    0xC0,                                            //   End Collection
+    0x09, 0x01, 0xA1, 0x00,                          //   Pointer, Collection (Physical)
+    0x09, 0x33, 0x81, 0x02, 0x09, 0x34, 0x81, 0x02,  //     Rx, Ry (right stick)
+    0xC0,                                            //   End Collection
     0x75, 0x08, 0x95, 0x06, 0x81, 0x01,              //   6 bytes constant
+    0xC0,                                            //  End Collection
     0xC0,                                            // End Collection
 };
 
@@ -346,22 +363,57 @@ ValueObj* new_value(ElementObj* e, int64_t v, uint64_t ts) {
 DeviceObj* device_locked() {
     if (g_device) return g_device;
     auto* d = objc::make_object<DeviceObj>(g_cls_device);
+    // The element tree of the macOS 360Controller driver's descriptor (fork fix, 2026-12-12): Application > Physical
+    // holding the buttons, Z / Rz (triggers) and one Pointer collection per stick (X Y, Rx Ry). Rewired (The Long Dark)
+    // groups axes into "sticks" by collection, DDHidLib style: its Xbox 360 OSX map reads the right stick as stick 1
+    // and the triggers as stick 2. With every element directly under the Application collection it saw one stick
+    // only: the left stick worked, the right stick (camera) and the triggers did not. The input elements keep their
+    // cookies (2..22) and their order in g_inputs (hid_gamepad_feed); the collections get 23..25.
     auto* app = new_element(1, kTypeCollection, kUsagePageDesktop, kUsageGamePad, 0, 0, 0, 0);
     app->collection_type = kCollectionApplication;
-    d->elements.push_back(app);
+    auto* phys = new_element(23, kTypeCollection, kUsagePageDesktop, 0, 0, 0, 0, 0);
+    auto* lstick = new_element(24, kTypeCollection, kUsagePageDesktop, kUsagePointer, 0, 0, 0, 0);
+    auto* rstick = new_element(25, kTypeCollection, kUsagePageDesktop, kUsagePointer, 0, 0, 0, 0);
+    for (ElementObj* c : {phys, lstick, rstick}) c->collection_type = kCollectionPhysical;
     uint32_t cookie = 2;
+    g_inputs.clear();
     for (const ButtonDef& b : kButtons) {
-        d->elements.push_back(new_element(cookie++, kTypeButton, kUsagePageButton, b.usage, 0, 1, 1, b.bit));
+        g_inputs.push_back(new_element(cookie++, kTypeButton, kUsagePageButton, b.usage, 0, 1, 1, b.bit));
     }
     for (const AxisDef& a : kAxes) {
-        d->elements.push_back(new_element(cookie++, kTypeMisc, kUsagePageDesktop, a.usage, a.lmin, a.lmax, a.size, a.bit));
+        g_inputs.push_back(new_element(cookie++, kTypeMisc, kUsagePageDesktop, a.usage, a.lmin, a.lmax, a.size, a.bit));
     }
-    std::vector<void*> kids;
-    for (size_t i = 1; i < d->elements.size(); ++i) {
-        d->elements[i]->parent = app;
-        kids.push_back(d->elements[i]);
+    ElementObj* const* ax = g_inputs.data() + kButtonCount;  // kAxes order: LT RT LX LY RX RY
+    auto adopt = [](ElementObj* parent, std::initializer_list<ElementObj*> kids) {
+        std::vector<void*> v;
+        for (ElementObj* k : kids) {
+            k->parent = parent;
+            v.push_back(k);
+        }
+        parent->children = cf_array(v);
+    };
+    adopt(lstick, {ax[kAxLX], ax[kAxLY]});
+    adopt(rstick, {ax[kAxRX], ax[kAxRY]});
+    {
+        std::vector<void*> v;
+        for (size_t i = 0; i < kButtonCount; ++i) {
+            g_inputs[i]->parent = phys;
+            v.push_back(g_inputs[i]);
+        }
+        for (ElementObj* k : {ax[kAxLT], ax[kAxRT], lstick, rstick}) {
+            k->parent = phys;
+            v.push_back(k);
+        }
+        phys->children = cf_array(v);
     }
-    app->children = cf_array(kids);
+    adopt(app, {phys});
+    // Descriptor order, as IOHIDDeviceCopyMatchingElements answers on macOS.
+    d->elements.push_back(app);
+    d->elements.push_back(phys);
+    for (size_t i = 0; i < kButtonCount; ++i) d->elements.push_back(g_inputs[i]);
+    for (ElementObj* e : {ax[kAxLT], ax[kAxRT], lstick, ax[kAxLX], ax[kAxLY], rstick, ax[kAxRX], ax[kAxRY]}) {
+        d->elements.push_back(e);
+    }
     const uint64_t ts = darwin_mach_absolute_time();
     for (ElementObj* e : d->elements) {
         if (e->type != kTypeCollection) e->value_obj = new_value(e, 0, ts);
@@ -382,8 +434,11 @@ DeviceObj* device_locked() {
     d->props["UniqueID"] = num(0x100000A01);
     d->props["PrimaryUsagePage"] = num(kUsagePageDesktop);
     d->props["PrimaryUsage"] = num(kUsageGamePad);
-    d->props["DeviceUsagePage"] = num(kUsagePageDesktop);
-    d->props["DeviceUsage"] = num(kUsageGamePad);
+    // No top-level "DeviceUsagePage" / "DeviceUsage": a real macOS IOHIDDevice has them only inside DeviceUsagePairs
+    // (below), so IOHIDDeviceGetProperty answers NULL for them there. Unity 6's HID joystick code (UnityPlayer.dylib
+    // 0xfc6fa4, The Long Dark) reads "DeviceUsage" with CFNumberGetValue(kCFNumberLongType), 8 bytes, into a 4-byte
+    // stack slot: the extra zero bytes cleared the low half of the saved x20, and the next "joystick %d button %d"
+    // sprintf got 0x78_00000000 as its format (SIGSEGV on the first button press). Fork fix.
     d->props["MaxInputReportSize"] = num(kReportSize);
     d->props["MaxOutputReportSize"] = num(8);
     d->props["MaxFeatureReportSize"] = num(0);
@@ -400,6 +455,35 @@ DeviceObj* device_locked() {
         for (void* o : {k1, k2, v1, v2, pair}) release(o);
     }
     g_device = d;
+    g_devices.push_back(d);
+    for (const auto& kv : d->props) g_builtin_keys.push_back(kv.first);
+    return d;
+}
+
+// Under g_mtx: manager `m`'s device object. The first manager gets g_device, later ones a clone sharing its elements
+// (and so its values and queues) with properties and callbacks of their own.
+DeviceObj* device_for_locked(ManagerObj* m) {
+    DeviceObj* base = device_locked();
+    if (!m) return base;
+    if (m->dev) return m->dev;
+    bool base_taken = false;
+    for (ManagerObj* o : g_managers) base_taken = base_taken || o->dev == base;
+    if (!base_taken) {
+        m->dev = base;
+        return base;
+    }
+    auto* d = objc::make_object<DeviceObj>(g_cls_device);
+    d->elements = base->elements;
+    for (const std::string& k : g_builtin_keys) {
+        auto it = base->props.find(k);
+        if (it == base->props.end()) continue;
+        retain(it->second);
+        d->props[k] = it->second;
+    }
+    d->report = base->report;
+    g_devices.push_back(d);
+    m->dev = d;
+    MLR_LOGI(kTag, "IOHIDManager %p: a device object of its own for the virtual pad: %p", static_cast<void*>(m), static_cast<void*>(d));
     return d;
 }
 
@@ -474,7 +558,7 @@ void manager_perform(void* info) {
     DeviceObj* dev = nullptr;
     {
         std::lock_guard lock(g_mtx);
-        dev = g_device;
+        dev = g_attached ? device_for_locked(m) : g_device;
         if (g_attached && !m->announced && manager_matches(m)) {
             m->announced = true;
             match = m->match_cb;
@@ -552,6 +636,8 @@ void queue_perform(void* info) {
         cb = q->cb;
         ctx = q->cb_ctx;
     }
+    static std::atomic<uint32_t> s_logged{0};  // fork diagnostics (The Long Dark / Rewired)
+    if (s_logged.fetch_add(1) < 40) MLR_LOGI(kTag, "HID queue %p: value-available callback %p", static_cast<void*>(q), reinterpret_cast<void*>(cb));
     if (cb) cb(ctx, kIOReturnSuccess, q);
 }
 
@@ -624,7 +710,7 @@ void hid_gamepad_feed(const VirtualGamepadState& st) {
         const uint64_t ts = darwin_mach_absolute_time();
         bool changed = false;
         for (size_t i = 0; i < kButtonCount + kAxisCount; ++i) {
-            ElementObj* e = d->elements[1 + i];
+            ElementObj* e = g_inputs[i];
             if (e->value == nv[i]) continue;
             changed = true;
             e->value = nv[i];
@@ -635,7 +721,9 @@ void hid_gamepad_feed(const VirtualGamepadState& st) {
             for (ManagerObj* m : g_managers) {
                 if (m->value_cb && m->announced && m->open) push_capped(m->values, new_value(e, nv[i], ts), kPendingCap);
             }
-            if (d->value_cb) push_capped(d->values, new_value(e, nv[i], ts), kPendingCap);
+            for (DeviceObj* dv : g_devices) {
+                if (dv->value_cb) push_capped(dv->values, new_value(e, nv[i], ts), kPendingCap);
+            }
             for (QueueObj* q : g_queues) {
                 if (!q->started || std::find(q->elements.begin(), q->elements.end(), e) == q->elements.end()) continue;
                 push_capped(q->values, new_value(e, nv[i], ts), static_cast<size_t>(std::max<long>(q->depth, 1)));
@@ -647,8 +735,11 @@ void hid_gamepad_feed(const VirtualGamepadState& st) {
                 if ((m->report_cb || m->report_ts_cb) && m->announced && m->open) push_capped(m->reports, d->report, kPendingCap);
                 if ((m->value_cb || m->report_cb || m->report_ts_cb) && m->announced && m->open) to_signal.push_back(&m->sched);
             }
-            if (d->report_cb || d->report_ts_cb) push_capped(d->reports, d->report, kPendingCap);
-            if (d->value_cb || d->report_cb || d->report_ts_cb) to_signal.push_back(&d->sched);
+            for (DeviceObj* dv : g_devices) {
+                if (dv != d) dv->report = d->report;
+                if (dv->report_cb || dv->report_ts_cb) push_capped(dv->reports, d->report, kPendingCap);
+                if (dv->value_cb || dv->report_cb || dv->report_ts_cb) to_signal.push_back(&dv->sched);
+            }
         }
         // Signalled under the lock: the Scheduled entries live in objects the lock keeps in their tables.
         for (const Scheduled* s : to_signal) signal_sched(*s);
@@ -792,8 +883,9 @@ void* manager_copy_devices(void* mp) {
     std::lock_guard lock(g_mtx);
     if (!g_attached || !manager_matches(m)) return nullptr;  // IOKit: NULL for "no device"
     auto* s = objc::make_object<SetObj>(g_cls_set);
-    retain(g_device);
-    s->items.push_back(g_device);
+    DeviceObj* d = device_for_locked(m);
+    retain(d);
+    s->items.push_back(d);
     return s;
 }
 void* manager_get_property(void*, void*) { return nullptr; }
@@ -956,7 +1048,7 @@ int32_t device_get_report(void* dp, uint32_t type, long, uint8_t* report, long* 
     if (type != kReportInput) return kIOReturnUnsupported;
     std::lock_guard lock(g_mtx);
     const long n = std::min<long>(*len, static_cast<long>(kReportSize));
-    std::memcpy(report, d->report.data(), static_cast<size_t>(n));
+    std::memcpy(report, g_device ? g_device->report.data() : d->report.data(), static_cast<size_t>(n));
     *len = n;
     return kIOReturnSuccess;
 }
@@ -1067,6 +1159,7 @@ void* val_create_bytes(void*, void* ep, uint64_t ts, const uint8_t* bytes, long 
 void* queue_create(void*, void* dp, long depth, uint32_t) {
     if (!as_device(dp)) return nullptr;
     auto* q = objc::make_object<QueueObj>(g_cls_queue);
+    q->device = as_device(dp);
     q->depth = std::max<long>(depth, 1);
     std::lock_guard lock(g_mtx);
     g_queues.push_back(q);
@@ -1109,7 +1202,11 @@ void queue_stop(void* qp) {
 }
 void* queue_copy_next_timeout(void* qp, double timeout) {
     QueueObj* q = as_queue(qp);
-    if (!q) return nullptr;
+    if (!q) {
+        static std::atomic<uint32_t> s_bad{0};  // fork diagnostics
+        if (s_bad.fetch_add(1) < 6) MLR_LOGW(kTag, "IOHIDQueueCopyNextValue: %p is not a queue (from %p)", qp, __builtin_return_address(0));
+        return nullptr;
+    }
     std::unique_lock lock(g_mtx);
     if (q->values.empty() && timeout > 0.0 && std::isfinite(timeout)) {
         g_queue_cv.wait_for(lock, std::chrono::microseconds(static_cast<int64_t>(std::min(timeout, 60.0) * 1e6)),
@@ -1118,6 +1215,12 @@ void* queue_copy_next_timeout(void* qp, double timeout) {
     if (q->values.empty()) return nullptr;
     ValueObj* v = q->values.front();
     q->values.pop_front();
+    static std::atomic<uint32_t> s_logged{0};  // fork diagnostics (The Long Dark / Rewired)
+    if (s_logged.fetch_add(1) < 80) {
+        const ElementObj* e = v ? v->element : nullptr;
+        MLR_LOGI(kTag, "HID queue %p: read usage %u:0x%x cookie %u = %lld", static_cast<void*>(q), e ? e->page : 0,
+                 e ? e->usage : 0, e ? e->cookie : 0, static_cast<long long>(v ? v->value : 0));
+    }
     return v;  // +1 (Copy rule)
 }
 void* queue_copy_next(void* qp) { return queue_copy_next_timeout(qp, 0.0); }
@@ -1147,7 +1250,10 @@ void queue_set_depth(void* qp, long depth) {
         q->depth = std::max<long>(depth, 1);
     }
 }
-void* queue_device(void* qp) { return as_queue(qp) ? g_device : nullptr; }
+void* queue_device(void* qp) {
+    QueueObj* q = as_queue(qp);
+    return q ? (q->device ? q->device : g_device) : nullptr;
+}
 
 ManagerObj::~ManagerObj() {
     std::lock_guard lock(g_mtx);

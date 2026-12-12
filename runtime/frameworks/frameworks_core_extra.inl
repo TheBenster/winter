@@ -892,7 +892,9 @@ bool is_mutable_string(void* self) { return self && static_cast<objc::ObjcObject
 }  // namespace
 
 extern "C" void* ue4_fw_str_with_format_impl(void* cls, objc::SEL, void* fmt, const uint64_t* va) {
-    return make_string_of_class(cls, ns_format(cf_string_utf8(fmt).c_str(), va));
+    // The stub reached this by a tail branch: the return address is the caller's.
+    return objc::return_new_object(make_string_of_class(cls, ns_format(cf_string_utf8(fmt).c_str(), va)),
+                                   __builtin_return_address(0));
 }
 // -[NSMutableString appendFormat:] (Project Zomboid's JavaAppLauncher builds the JVM's class path with it).
 extern "C" void ue4_fw_mstr_append_format(void*, objc::SEL, void*, ...);
@@ -1218,8 +1220,12 @@ void register_foundation_extras_impl(loader::SymbolResolver& resolver) {
         return make_string_of_class(g_cls_nsmutablestring, cf_string_utf8(self));
     });
     M(s, "precomposedStringWithCanonicalMapping", +[](void* self, SEL) -> void* { return self; });
-    CM(s, "string", +[](ObjcClass*, SEL) -> void* { return make_nsstring(""); });
-    CM(s, "stringWithString:", +[](ObjcClass*, SEL, void* o) -> void* { return make_nsstring(cf_string_utf8(o)); });
+    CM(s, "string", +[](ObjcClass*, SEL) -> void* {
+        return objc::return_new_object(make_nsstring(""), __builtin_return_address(0));
+    });
+    CM(s, "stringWithString:", +[](ObjcClass*, SEL, void* o) -> void* {
+        return objc::return_new_object(make_nsstring(cf_string_utf8(o)), __builtin_return_address(0));
+    });
     CM(s, "stringWithFormat:", &ue4_fw_str_with_format);
     // --- NSMutableString (Project Zomboid's JavaAppLauncher, 0.2.42: the class was unresolved and
     // +stringWithFormat: answered nil). Same storage as NSString (UTF-8 in CFStringObj); ranges and indexes are UTF-16

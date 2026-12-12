@@ -1,5 +1,6 @@
 #include "objc_runtime.hpp"
 
+#include <dlfcn.h>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "../core/logger.hpp"
+#include "../darwin/darwin_crt.hpp"
 
 // Fallback IMP for unimplemented selectors (assembly below): logs, then returns nil / 0 in x0, x1 and d0-d3.
 extern "C" void mlr_objc_unimplemented_sel();
@@ -371,7 +373,11 @@ ClassStats* class_stats(const ObjcClass* cls) {
     return &chunk->c[idx % kClassStatsChunk];
 }
 
+template <int Kind>
+void sample_ignored_caller(const ObjcClass* cls);
 void count_object_created(ObjcClass* cls) {
+    // Caller samplers (fork diagnostics, 2026-12-12): only with the heap profiler (marker machlator_heap_prof).
+    if (darwin::heap_profile_on() && cls && cls->name && std::strcmp(cls->name, "NSString") == 0) sample_ignored_caller<1>(cls);
     if (!legacy()) {
         if (ClassStats* cs = class_stats(cls)) {
             cs->live.fetch_add(1, std::memory_order_relaxed);
@@ -391,7 +397,80 @@ void count_object_freed(ObjcClass* cls) {
     }
     cls->live.fetch_sub(1, std::memory_order_relaxed);
 }
+// Fork diagnostics (The Long Dark leaks ~600 NSStrings a frame whose autorelease is ignored): one in 64 ignored
+// autoreleases walks the frame-pointer chain to the first two return addresses outside this library and counts
+// them; every 4096 samples the busiest call sites are logged as raw addresses (the "Mapped ... at" lines give the
+// image bases) and the counts start over.
+template <int Kind>  // 0: ignored autoreleases, 1: NSString creations
+void sample_ignored_caller(const ObjcClass* cls) {
+    static std::atomic<uint32_t> s_n{0};
+    if ((s_n.fetch_add(1, std::memory_order_relaxed) & 63) != 0) return;
+    thread_local uintptr_t lo = 0, hi = 0;
+    if (!hi) {
+        pthread_attr_t a;
+        if (pthread_getattr_np(pthread_self(), &a) == 0) {
+            void* addr = nullptr;
+            size_t sz = 0;
+            if (pthread_attr_getstack(&a, &addr, &sz) == 0) {
+                lo = reinterpret_cast<uintptr_t>(addr);
+                hi = lo + sz;
+            }
+            pthread_attr_destroy(&a);
+        }
+        if (!hi) hi = 1;
+    }
+    static const void* s_self_base = [] {
+        Dl_info d{};
+        return dladdr(reinterpret_cast<const void*>(&count_object_created), &d) ? d.dli_fbase : nullptr;
+    }();
+    uintptr_t found[2] = {0, 0};
+    int nfound = 0;
+    auto fp = reinterpret_cast<uintptr_t>(__builtin_frame_address(0));
+    for (int i = 0; i < 32 && nfound < 2; ++i) {
+        if (fp < lo || fp + 16 > hi || (fp & 15) != 0) break;
+        const auto* frame = reinterpret_cast<const uintptr_t*>(fp);
+        const uintptr_t next = frame[0];
+        const uintptr_t ra = frame[1] & 0x0000FFFFFFFFFFFFull;
+        if (ra) {
+            Dl_info d{};
+            const bool ours = dladdr(reinterpret_cast<const void*>(ra), &d) && d.dli_fbase == s_self_base;
+            if (!ours || nfound > 0) found[nfound++] = ra;
+        }
+        if (next <= fp) break;
+        fp = next;
+    }
+    struct Site {
+        const char* cls;
+        uintptr_t ra2;
+        uint32_t n;
+    };
+    static std::mutex s_mtx;
+    static std::unordered_map<uintptr_t, Site> s_sites;
+    static uint32_t s_samples = 0;
+    std::lock_guard lock(s_mtx);
+    Site& site = s_sites[found[0]];
+    site.cls = cls->name;
+    site.ra2 = found[1];
+    ++site.n;
+    if (++s_samples < 4096) return;
+    std::vector<std::pair<uintptr_t, Site>> v(s_sites.begin(), s_sites.end());
+    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.n > b.second.n; });
+    std::string line;
+    char buf[128];
+    for (size_t i = 0; i < v.size() && i < 10; ++i) {
+        std::snprintf(buf, sizeof(buf), " %s@0x%llx<0x%llx x%u", v[i].second.cls ? v[i].second.cls : "?",
+                      static_cast<unsigned long long>(v[i].first), static_cast<unsigned long long>(v[i].second.ra2),
+                      v[i].second.n);
+        line += buf;
+    }
+    MLR_LOGI(kTag, "%s by caller (%u samples, 1 in 64):%s", Kind ? "NSString creations" : "Ignored autoreleases",
+             s_samples, line.c_str());
+    s_sites.clear();
+    s_samples = 0;
+}
+
 void count_autorelease_ignored(ObjcClass* cls) {
+    if (darwin::heap_profile_on()) sample_ignored_caller<0>(cls);
     if (!legacy()) {
         if (ClassStats* cs = class_stats(cls)) {
             cs->ignored.fetch_add(1, std::memory_order_relaxed);
@@ -1250,6 +1329,45 @@ bool take_return_value(ObjcObject* obj) {
 }
 }  // namespace
 
+void* return_new_object(void* obj, const void* ra) {
+    auto* o = static_cast<ObjcObject*>(obj);
+    if (legacy() || !is_valid_heap_objc_ptr(o)) return obj;
+    if (header_of(o)->magic != kHostObjMagic) return obj;
+    const auto ra_u = reinterpret_cast<uintptr_t>(ra);
+    if (!ra_u || (ra_u & 3) != 0) return obj;
+    // Any game image (UnityPlayer.dylib, not only the main executable): a return address that no host library
+    // (dladdr) owns is guest code, mapped r-x by the loader. A few call sites make every call: cached per thread.
+    thread_local uintptr_t s_ra[4] = {};
+    thread_local bool s_ok[4] = {};
+    thread_local unsigned s_next = 0;
+    int hit = -1;
+    for (int i = 0; i < 4; ++i)
+        if (s_ra[i] == ra_u) hit = i;
+    bool arc_site;
+    if (hit >= 0) {
+        arc_site = s_ok[hit];
+    } else {
+        Dl_info d{};
+        arc_site = game_vm_of(ra) != 0 || !dladdr(ra, &d);
+        if (arc_site) {
+            uint32_t insn = 0;
+            std::memcpy(&insn, ra, sizeof(insn));
+            arc_site = insn == kArcReturnMarker;
+        }
+        s_ra[s_next & 3] = ra_u;
+        s_ok[s_next & 3] = arc_site;
+        ++s_next;
+    }
+    if (!arc_site) return obj;
+    PoolTls& t = pool_tls();
+    if (t.rv_handoff) t.flush_handoff();
+    t.rv_handoff = o;
+    static std::atomic<uint32_t> s_logged{0};
+    if (s_logged.fetch_add(1, std::memory_order_relaxed) == 0)
+        MLR_LOGI(kTag, "return_new_object: first +1 hand-over to an ARC call site (return address %p)", ra);
+    return obj;
+}
+
 void log_object_stats(double secs, uint64_t frames) {
     struct Row {
         const char* name;
@@ -1911,9 +2029,24 @@ void* rt_objc_unsafeClaimAutoreleasedReturnValue(void* obj) {
     if (!legacy() && take_return_value(static_cast<ObjcObject*>(obj))) release_object(static_cast<ObjcObject*>(obj));
     return obj;
 }
+// The reference autoreleased here is the one this call has just added, so the pool's release can only undo that retain:
+// it is honoured for every class, also for those that are not pool-managed (where a plain autorelease stays a no-op,
+// see autorelease_object). Fork fix (The Long Dark 2.61): Unity's Metal profiler (EndProfileEvent, UnityPlayer
+// 0x107e464) calls objc_retainAutorelease on the label NSString of every debug group, ~600 a frame in the menus; with
+// the autorelease ignored each label kept one reference for ever (10 million NSStrings, 3.5 GiB of malloc heap, after
+// 11 minutes, then bad_alloc while a game loaded).
 void* rt_objc_retainAutorelease(void* obj) {
     rt_objc_retain(obj);
-    return autorelease_object(static_cast<ObjcObject*>(obj));
+    auto* o = static_cast<ObjcObject*>(obj);
+    if (!is_valid_heap_objc_ptr(o) || !autorelease_enabled()) return autorelease_object(o);
+    auto* hdr = reinterpret_cast<HostObjHeader*>(reinterpret_cast<uint8_t*>(o) - sizeof(HostObjHeader));
+    if (hdr->magic != kHostObjMagic || !hdr->cls || hdr->cls->pool_managed.load(std::memory_order_relaxed))
+        return autorelease_object(o);
+    PoolTls& t = pool_tls();
+    t.objs.push_back(o);
+    count_event(kStArAdded, g_ar_added);
+    if (t.depth == 0) count_event(kStArNoPool, g_ar_no_pool);
+    return obj;
 }
 // objc4's objc_retainAutoreleaseReturnValue: retain, then the return-value half of the handshake.
 void* rt_objc_retainAutoreleaseReturnValue(void* obj) {

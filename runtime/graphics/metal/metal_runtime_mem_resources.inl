@@ -20,6 +20,12 @@ struct ImageOwner {
     uint32_t refs = 0;
     uint8_t kind = 0;              // g_img_bytes_by_kind index: 1 render target, 2 texture; 0 = not counted there
     std::vector<VkImageView> views;
+    // Fork fix (2026-12-12): views made for view textures (image_owner_add_view), counted by the view textures holding
+    // them, and each view texture's handles. Until then they stayed in `views` until the image went: The Long Dark
+    // makes ~110 texture views a frame of long-lived render targets, and their VkImageViews (608 B of driver heap
+    // each) leaked ~120 MB a minute. A view no live texture holds now goes when its last holder is released.
+    std::unordered_map<VkImageView, uint32_t> view_refs;
+    std::unordered_map<const void*, std::array<VkImageView, 4>> holders;
     // For the memory census (log_memory_census): what the game asked for.
     uint32_t w = 0, h = 0, layers = 0, mips = 0, samples = 0, fmt = 0, usage = 0, type = 0;
     uint64_t created_frame = 0;
@@ -41,6 +47,7 @@ struct DeferredRelease {
     uint32_t slot = UINT32_MAX;
     uint32_t rbuf_slot = 0;  // read-only view slot of a released buffer (rbuf_slot_of), 0 = none
     std::vector<VkPipeline> pipelines;  // of a released render / compute PSO (its variants included)
+    std::vector<VkImageView> views;     // views of a released view texture whose image lives on (ImageOwner::view_refs)
 };
 std::mutex g_release_mtx;  // guards everything below
 std::unordered_map<VkImage, ImageOwner> g_image_owners;
@@ -134,10 +141,24 @@ void image_owner_add_view(MlrMTLTexture* v, std::initializer_list<VkImageView> v
     std::lock_guard lock(g_release_mtx);
     auto it = g_image_owners.find(v->vk_img.image);
     if (it == g_image_owners.end()) return;  // image not tracked (e.g. swapchain): never released
-    ++it->second.refs;
+    ImageOwner& o = it->second;
+    ++o.refs;
+    std::array<VkImageView, 4> held{};
+    size_t n = 0;
     for (VkImageView view : views) {
-        if (view != VK_NULL_HANDLE) it->second.views.push_back(view);
+        if (view == VK_NULL_HANDLE || n == held.size()) continue;
+        auto r = o.view_refs.find(view);
+        if (r != o.view_refs.end()) {
+            ++r->second;
+        } else if (std::find(o.views.begin(), o.views.end(), view) != o.views.end()) {
+            continue;  // one of the image's own views (image_owner_create): it lives as long as the image
+        } else {
+            o.view_refs.emplace(view, 1u);
+            o.views.push_back(view);
+        }
+        held[n++] = view;
     }
+    o.holders[v] = held;
     v->own_mask |= kTexOwnImageRef;
 }
 
@@ -234,9 +255,23 @@ void mtl_texture_dtor(objc::ObjcObject* obj) {
             d.image = it->first;
             d.owner = std::move(it->second);
             g_image_owners.erase(it);
+        } else if (it != g_image_owners.end()) {
+            ImageOwner& o = it->second;
+            auto h = o.holders.find(t);
+            if (h != o.holders.end()) {
+                for (VkImageView view : h->second) {
+                    if (view == VK_NULL_HANDLE) continue;
+                    auto r = o.view_refs.find(view);
+                    if (r == o.view_refs.end() || --r->second != 0) continue;
+                    o.view_refs.erase(r);
+                    std::erase(o.views, view);
+                    d.views.push_back(view);
+                }
+                o.holders.erase(h);
+            }
         }
     }
-    if (d.slot != UINT32_MAX || d.image != VK_NULL_HANDLE) g_releases.push_back(std::move(d));
+    if (d.slot != UINT32_MAX || d.image != VK_NULL_HANDLE || !d.views.empty()) g_releases.push_back(std::move(d));
 }
 
 // Points every binding of `slot` back at the fallback descriptors (before its views are destroyed).
@@ -421,6 +456,12 @@ void reap_released_resources() MLR_EXCLUDES(g_init_mtx, g_submit_mtx) {
         if (d.slot != UINT32_MAX) {
             reset_bindless_slot(d.slot);
             freed_ids.push_back(0x10000001ULL + d.slot);
+        }
+        if (!d.views.empty()) {  // after the slot reset: the bindless descriptors no longer name them
+            std::sort(d.views.begin(), d.views.end());
+            d.views.erase(std::unique(d.views.begin(), d.views.end()), d.views.end());
+            purge_fb_cache_views(d.views);  // framebuffers first: they reference the views
+            for (VkImageView v : d.views) vkDestroyImageView(dev, v, nullptr);
         }
         if (d.image != VK_NULL_HANDLE) {
             {

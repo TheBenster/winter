@@ -49,6 +49,36 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         /** nativeRunGame returned: nothing native may be called any more, from any screen of this process. */
         @Volatile
         private var gameReturned = false
+        /** A quit of this process is under way (the player's, or the game's task removed): started once. */
+        @Volatile
+        private var quitStarted = false
+
+        /**
+         * Ends the running game when there is no screen to do it from. Fork addition: the player swiped the game's
+         * task away in Recents, the activity went with it, but GameKeepAliveService kept the ":game" process alive,
+         * so the game went on in the background with its music. The sequence is the same as [quitGame]: the game is
+         * asked to quit as by Cmd+Q (it may save), then the runtime saves its caches, then the process ends.
+         */
+        fun quitWithoutScreen(ctx: Context, why: String) {
+            if (quitStarted || !gameRunning || gameReturned) return
+            quitStarted = true
+            android.util.Log.i("MLR_GAME", "Quitting the game: $why")
+            Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, QUIT_GAME_MS + 6000L)
+            val app = ctx.applicationContext
+            Thread({
+                try {
+                    MachlatorJni.nativeRequestQuit()
+                    val until = SystemClock.elapsedRealtime() + QUIT_GAME_MS
+                    while (!gameReturned && SystemClock.elapsedRealtime() < until && MachlatorJni.nativeQuitState() != 2) Thread.sleep(50)
+                    val grace = SystemClock.elapsedRealtime() + 1000L
+                    while (!gameReturned && MachlatorJni.nativeQuitState() == 2 && SystemClock.elapsedRealtime() < grace) Thread.sleep(50)
+                    if (!gameReturned) MachlatorJni.nativeShutdown()
+                } catch (_: Throwable) {
+                }
+                GameKeepAliveService.stop(app)
+                Process.killProcess(Process.myPid())
+            }, "MachlatorQuitNoScreen").start()
+        }
 
         /** After the system reports the end of this screen's coming up (and of the turn): the last frames of it. */
         private const val SCREEN_SETTLE_MS = 120L
@@ -1441,6 +1471,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         perfHandler.removeCallbacks(perfUpdater)
         sensorThread.quitSafely()
         if (front === this) front = null
+        // Finished for good (the task was removed, not a re-creation by the system) while the game still runs and no
+        // quit was asked for: end the game instead of leaving it running without a screen.
+        if (isFinishing && !quitting && !psoWarmupOnly) quitWithoutScreen(this, "its screen was closed")
         super.onDestroy()
     }
 
@@ -1886,8 +1919,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * nativeRunGame, which closes this screen). A timer ends the process anyway if the native side does not come back.
      */
     private fun quitGame() {
-        if (quitting) return
+        if (quitting || quitStarted) return
         quitting = true
+        quitStarted = true
         hud.say(tr("Quitting: saving the shader cache and the log…", "Выход: сохраняю кэш шейдеров и лог…", "Вихід: зберігаю кеш шейдерів і лог…"))
         perfHandler.postDelayed({ Process.killProcess(Process.myPid()) }, QUIT_GAME_MS + 6000L)
         Thread({

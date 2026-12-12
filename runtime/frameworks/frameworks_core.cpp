@@ -1037,6 +1037,18 @@ const char* cf_string_get_cstr_ptr(void* s) {
 long cf_string_get_length(void* s) {
     return static_cast<long>(cf_string_utf16(s).size());
 }
+// CFStringGetCharactersPtr: NULL is a legal answer (no contiguous UTF-16 buffer), callers then use
+// CFStringGetCharacters(string, CFRange{loc, len} in x1 / x2, buffer). Fork addition: Rewired (The Long Dark) reads HID
+// device names this way; EntryPointNotFoundException there made it drop the pad after the first button press.
+const char16_t* cf_string_get_characters_ptr(void*) { return nullptr; }
+void cf_string_get_characters(void* s, long loc, long len, char16_t* buf) {
+    if (!buf || loc < 0 || len <= 0) return;
+    const std::u16string u = cf_string_utf16(s);
+    for (long i = 0; i < len; ++i) {
+        const size_t k = static_cast<size_t>(loc + i);
+        buf[i] = k < u.size() ? u[k] : u'\0';
+    }
+}
 bool cf_string_get_cstr(void* s, char* buf, long buf_sz, uint32_t) {
     std::string str = extract_cfstring(s);
     if (!buf || buf_sz <= 0 || static_cast<long>(str.size() + 1) > buf_sz) return false;
@@ -1111,10 +1123,10 @@ void cf_release(void* obj) {
 
 // --- NSString / NSData / NSArray / NSProcessInfo / NSApplication / NSScreen / NSWindow ObjC IMPs ---
 void* nsstr_stringWithUTF8String(objc::ObjcClass*, objc::SEL, const char* s) {
-    return make_nsstring(s ? s : "");
+    return objc::return_new_object(make_nsstring(s ? s : ""), __builtin_return_address(0));
 }
 void* nsstr_stringWithCStringEncoding(objc::ObjcClass*, objc::SEL, const char* s, uint64_t /*enc*/) {
-    return make_nsstring(s ? s : "");
+    return objc::return_new_object(make_nsstring(s ? s : ""), __builtin_return_address(0));
 }
 void* nsstr_initWithUTF8String(objc::ObjcObject* self, objc::SEL, const char* s) {
     if (!self) return nullptr;
@@ -5562,6 +5574,8 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
     reg_cf("_CFStringCreateWithBytes", &cf_string_create_bytes);
     reg_cf("_CFStringGetCStringPtr", &cf_string_get_cstr_ptr);
     reg_cf("_CFStringGetLength", &cf_string_get_length);
+    reg_cf("_CFStringGetCharactersPtr", &cf_string_get_characters_ptr);
+    reg_cf("_CFStringGetCharacters", &cf_string_get_characters);
     reg_cf("_CFStringGetCString", &cf_string_get_cstr);
     reg_cf("_CFArrayCreate", &cf_array_create);
     reg_cf("_CFArrayGetCount", &cf_array_get_count);
@@ -5648,6 +5662,18 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
     reg_io("_IOServiceGetMatchingServices", +[](uint32_t, void*, uint32_t* it) -> int { if (it) *it = 0; return 0; });
     reg_io("_IOIteratorNext", +[](uint32_t) -> uint32_t { return 0; });
     reg_io("_IOObjectRelease", +[](uint32_t) -> int { return 0; });
+    reg_io("_IOObjectRetain", +[](uint32_t) -> int { return 0; });  // fork: Rewired (The Long Dark) P/Invokes it
+    reg_io("_IOObjectConformsTo", +[](uint32_t, const char*) -> uint32_t { return 0; });  // fork: Rewired too
+    // ForceFeedback.framework (fork addition): Rewired (The Long Dark) asks every HID pad whether it has force
+    // feedback; the missing entry point threw and the pad was never added. Answered as a pad without it.
+    reg_io("_FFIsForceFeedback", +[](uint32_t) -> int32_t { return static_cast<int32_t>(0x80004002u); });
+    reg_io("_FFCreateDevice", +[](uint32_t, void** out) -> int32_t {
+        if (out) *out = nullptr;
+        return static_cast<int32_t>(0x80004002u);
+    });
+    reg_io("_FFReleaseDevice", +[](void*) -> int32_t { return 0; });
+    reg_io("_FFDeviceEscape", +[](void*, void*) -> int32_t { return static_cast<int32_t>(0x80004001u); });
+    reg_io("_FFDeviceGetForceFeedbackCapabilities", +[](void*, void*) -> int32_t { return static_cast<int32_t>(0x80004001u); });
 
     reg_cf_str_ptr("GameController", "_GCControllerDidConnectNotification", &g_gc_ctrl_conn);
     reg_cf_str_ptr("GameController", "_GCControllerDidDisconnectNotification", &g_gc_ctrl_disc);

@@ -646,18 +646,26 @@ bool is_system_libc_dylib(const char* path) {
 bool is_system_framework_binary(const char* path) {
     constexpr const char kDir[] = "/System/Library/Frameworks/";
     if (std::strncmp(path, kDir, sizeof(kDir) - 1) != 0) return false;
-    const std::string rest = path + sizeof(kDir) - 1;
-    const size_t fw = rest.find(".framework/");
-    if (fw == std::string::npos || fw == 0) return false;
-    const std::string name = rest.substr(0, fw);
-    if (name.find('/') != std::string::npos) return false;
-    std::string tail = rest.substr(fw + sizeof(".framework/") - 1);
-    if (tail.rfind("Versions/", 0) == 0) {
-        const size_t s = tail.find('/', sizeof("Versions/") - 1);
-        if (s == std::string::npos) return false;
-        tail = tail.substr(s + 1);
+    std::string rest = path + sizeof(kDir) - 1;
+    // An umbrella's subframework ("ApplicationServices.framework/Frameworks/CoreText.framework/CoreText", also under
+    // Versions/<v>/) is a framework binary too (fork addition): Rewired (The Long Dark) P/Invokes CoreText by that
+    // path; DllNotFoundException there made it drop the HID pad after the first button press.
+    for (int depth = 0; depth < 4; ++depth) {
+        const size_t fw = rest.find(".framework/");
+        if (fw == std::string::npos || fw == 0) return false;
+        const std::string name = rest.substr(0, fw);
+        if (name.find('/') != std::string::npos) return false;
+        std::string tail = rest.substr(fw + sizeof(".framework/") - 1);
+        if (tail.rfind("Versions/", 0) == 0) {
+            const size_t s = tail.find('/', sizeof("Versions/") - 1);
+            if (s == std::string::npos) return false;
+            tail = tail.substr(s + 1);
+        }
+        if (tail == name) return true;
+        if (tail.rfind("Frameworks/", 0) != 0) return false;
+        rest = tail.substr(sizeof("Frameworks/") - 1);
     }
-    return tail == name;
+    return false;
 }
 }  // namespace
 

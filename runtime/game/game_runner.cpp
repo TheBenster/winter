@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <link.h>
 #include <malloc.h>
@@ -1521,6 +1522,12 @@ void configure_metal(const RunnerConfig& cfg, const MarkerSettings& m, GameProfi
     mdo.dump_all_fallback_air = cfg.shader_debug;
     mdo.swap_fullscreen_debug_vs = cfg.shader_debug;
     mdo.perf_diagnostics = cfg.perf_diagnostics;
+    {  // fork addition: also on with a marker file "machlator_perf_diag" next to the .app (set with adb)
+        struct stat st_pd{};
+        const std::string& b = cfg.app_bundle_dir;
+        const std::string parent = b.substr(0, b.find_last_of('/'));
+        if (!b.empty() && ::stat((parent + "/machlator_perf_diag").c_str(), &st_pd) == 0) mdo.perf_diagnostics = true;
+    }
     apply_ab_switches(cfg, mdo);
 
     mdo.gpu_breadcrumbs = cfg.gpu_breadcrumbs;
@@ -2357,6 +2364,49 @@ int run_game(const RunnerConfig& cfg) {
                  cfg.steam_offline_stub ? "on" : "off", marker ? "present" : "absent", parent.c_str());
         frameworks::set_steam_offline_stub_game_dir(parent);
         frameworks::register_steam_offline_stub(resolver, dyld, cfg.steam_offline_stub || marker);
+        // Debug aid (fork addition): with a marker file "machlator_save_mirror" next to the .app, copy the game's
+        // save folders ($HOME/.local/share and $HOME/Library/Application Support) as they are at launch to
+        // <game dir>/logs/save_mirror, where adb can read them (the app's data folder is private).
+        if (::stat((parent + "/machlator_heap_prof").c_str(), &st_marker) == 0) darwin::set_heap_profile(true);
+        if (::stat((parent + "/machlator_save_mirror").c_str(), &st_marker) == 0) {
+            const std::string dst_root = parent + "/logs/save_mirror";
+            size_t files = 0, bytes = 0;
+            std::function<void(const std::string&, const std::string&)> copy_tree = [&](const std::string& src,
+                                                                                       const std::string& dst) {
+                DIR* d = ::opendir(src.c_str());
+                if (!d) return;
+                ::mkdir(dst.c_str(), 0775);
+                while (dirent* e = ::readdir(d)) {
+                    const std::string n = e->d_name;
+                    if (n == "." || n == "..") continue;
+                    const std::string s = src + "/" + n, t = dst + "/" + n;
+                    struct stat st{};
+                    if (::lstat(s.c_str(), &st) != 0) continue;
+                    if (S_ISDIR(st.st_mode)) {
+                        copy_tree(s, t);
+                    } else if (S_ISREG(st.st_mode)) {
+                        const int in = ::open(s.c_str(), O_RDONLY | O_CLOEXEC);
+                        const int out = in < 0 ? -1 : ::open(t.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
+                        char buf[65536];
+                        ssize_t r;
+                        while (out >= 0 && (r = ::read(in, buf, sizeof(buf))) > 0) {
+                            if (::write(out, buf, static_cast<size_t>(r)) != r) break;
+                            bytes += static_cast<size_t>(r);
+                        }
+                        if (out >= 0) ::close(out);
+                        if (in >= 0) ::close(in);
+                        ++files;
+                        MLR_LOGI(kTag, "Save mirror: %s (%lld bytes)", s.c_str(), static_cast<long long>(st.st_size));
+                    }
+                }
+                ::closedir(d);
+            };
+            ::mkdir((parent + "/logs").c_str(), 0775);
+            ::mkdir(dst_root.c_str(), 0775);
+            copy_tree(cfg.data_dir + "/home/.local/share", dst_root + "/local_share");
+            copy_tree(cfg.data_dir + "/home/Library/Application Support", dst_root + "/app_support");
+            MLR_LOGI(kTag, "Save mirror: %zu files, %zu bytes copied to %s", files, bytes, dst_root.c_str());
+        }
     }
     if (warm_up_pso_library(cfg)) return 0;
     if (!markers.no_shader_pretranslate) {

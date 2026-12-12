@@ -5,6 +5,7 @@
 
 #include <arpa/inet.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <string>
 #include <string_view>
@@ -291,6 +292,169 @@ int darwin_sigsetjmp(void*, int);
 void darwin_siglongjmp(void*, int);
 }  // extern "C"
 
+// --- Heap profile (fork diagnostics, see darwin_crt.hpp) ---------------------------------------------------------
+namespace {
+constexpr size_t kHpBits = 17;
+constexpr size_t kHpSlots = size_t{1} << kHpBits;
+constexpr int64_t kHpPeriod = 256 * 1024;
+constexpr uintptr_t kHpTomb = 1;
+struct HpEntry {
+    std::atomic<uintptr_t> ptr{0};
+    uintptr_t site[3];
+    size_t size;
+};
+std::atomic<bool> g_hp_on{false};
+HpEntry* g_hp = nullptr;
+std::mutex g_hp_log_mtx;
+std::atomic<int64_t> g_hp_next_log{0};
+
+inline size_t hp_index(uintptr_t p) { return static_cast<size_t>(((p >> 4) * 0x9E3779B97F4A7C15ull) >> (64 - kHpBits)); }
+
+void hp_walk(uintptr_t out[3]) {
+    out[0] = out[1] = out[2] = 0;
+    thread_local uintptr_t lo = 0, hi = 0;
+    if (!hi) {
+        pthread_attr_t a;
+        if (pthread_getattr_np(pthread_self(), &a) == 0) {
+            void* addr = nullptr;
+            size_t sz = 0;
+            if (pthread_attr_getstack(&a, &addr, &sz) == 0) {
+                lo = reinterpret_cast<uintptr_t>(addr);
+                hi = lo + sz;
+            }
+            pthread_attr_destroy(&a);
+        }
+        if (!hi) hi = 1;
+    }
+    static const void* s_self = [] {
+        Dl_info d{};
+        return dladdr(reinterpret_cast<const void*>(&hp_index), &d) ? d.dli_fbase : nullptr;
+    }();
+    int n = 0;
+    auto fp = reinterpret_cast<uintptr_t>(__builtin_frame_address(0));
+    for (int i = 0; i < 40 && n < 3; ++i) {
+        if (fp < lo || fp + 16 > hi || (fp & 15) != 0) break;
+        const auto* frame = reinterpret_cast<const uintptr_t*>(fp);
+        const uintptr_t ra = frame[1] & 0x0000FFFFFFFFFFFFull;
+        if (ra) {
+            Dl_info d{};
+            if (!(dladdr(reinterpret_cast<const void*>(ra), &d) && d.dli_fbase == s_self)) out[n++] = ra;
+        }
+        if (frame[0] <= fp) break;
+        fp = frame[0];
+    }
+}
+
+void hp_maybe_log() {
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    const int64_t now = ts.tv_sec;
+    int64_t next = g_hp_next_log.load(std::memory_order_relaxed);
+    if (now < next || !g_hp_next_log.compare_exchange_strong(next, now + 15)) return;
+    std::unique_lock lock(g_hp_log_mtx, std::try_to_lock);
+    if (!lock.owns_lock()) return;
+    struct Agg {
+        uint32_t n = 0;
+        uint64_t bytes = 0;
+    };
+    std::unordered_map<uint64_t, std::pair<std::array<uintptr_t, 3>, Agg>> by_site;
+    uint32_t total = 0;
+    for (size_t i = 0; i < kHpSlots; ++i) {
+        const uintptr_t p = g_hp[i].ptr.load(std::memory_order_relaxed);
+        if (p <= kHpTomb) continue;
+        ++total;
+        const HpEntry& e = g_hp[i];
+        const uint64_t key = e.site[0] * 31 + e.site[1] * 7 + e.site[2];
+        auto& slot = by_site[key];
+        slot.first = {e.site[0], e.site[1], e.site[2]};
+        ++slot.second.n;
+        slot.second.bytes += e.size;
+    }
+    std::vector<std::pair<std::array<uintptr_t, 3>, Agg>> v;
+    v.reserve(by_site.size());
+    for (auto& kv : by_site) v.push_back(kv.second);
+    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.n > b.second.n; });
+    std::string line;
+    char buf[160];
+    for (size_t i = 0; i < v.size() && i < 12; ++i) {
+        std::snprintf(buf, sizeof(buf), " [0x%" PRIxPTR "<0x%" PRIxPTR "<0x%" PRIxPTR " x%u avg %" PRIu64 "B]",
+                      v[i].first[0], v[i].first[1], v[i].first[2], v[i].second.n,
+                      v[i].second.bytes / std::max<uint32_t>(v[i].second.n, 1));
+        line += buf;
+    }
+    MLR_LOGI("MLR_HEAP", "Heap profile: %u live samples (1 per 256 KiB, ~%u MiB):%s", total, total / 4, line.c_str());
+}
+}  // namespace
+
+void set_heap_profile(bool on) {
+    if (on && !g_hp) g_hp = new HpEntry[kHpSlots];
+    g_hp_on.store(on && g_hp, std::memory_order_release);
+    MLR_LOGI("MLR_HEAP", "Heap profile %s", on ? "on (marker machlator_heap_prof)" : "off");
+}
+
+bool heap_profile_on() { return g_hp_on.load(std::memory_order_relaxed); }
+
+void heap_prof_alloc(void* p, size_t n) {
+    if (!p || !g_hp_on.load(std::memory_order_relaxed)) return;
+    thread_local int64_t countdown = kHpPeriod;
+    countdown -= static_cast<int64_t>(n);
+    if (countdown > 0) return;
+    countdown = kHpPeriod;
+    uintptr_t site[3];
+    hp_walk(site);
+    const auto key = reinterpret_cast<uintptr_t>(p);
+    size_t i = hp_index(key);
+    for (int probe = 0; probe < 64; ++probe, i = (i + 1) & (kHpSlots - 1)) {
+        uintptr_t cur = g_hp[i].ptr.load(std::memory_order_relaxed);
+        if (cur > kHpTomb) continue;
+        if (g_hp[i].ptr.compare_exchange_strong(cur, key)) {
+            g_hp[i].site[0] = site[0];
+            g_hp[i].site[1] = site[1];
+            g_hp[i].site[2] = site[2];
+            g_hp[i].size = n;
+            break;
+        }
+    }
+    hp_maybe_log();
+}
+
+void heap_prof_free(void* p) {
+    if (!p || !g_hp_on.load(std::memory_order_relaxed)) return;
+    const auto key = reinterpret_cast<uintptr_t>(p);
+    size_t i = hp_index(key);
+    for (int probe = 0; probe < 64; ++probe, i = (i + 1) & (kHpSlots - 1)) {
+        uintptr_t cur = g_hp[i].ptr.load(std::memory_order_relaxed);
+        if (cur == 0) return;
+        if (cur == key) {
+            g_hp[i].ptr.compare_exchange_strong(cur, kHpTomb);
+            return;
+        }
+    }
+}
+
+namespace {
+void* hp_calloc(size_t a, size_t b) {
+    void* p = std::calloc(a, b);
+    heap_prof_alloc(p, a * b);
+    return p;
+}
+void* hp_realloc(void* p, size_t n) {
+    heap_prof_free(p);
+    void* q = std::realloc(p, n);
+    heap_prof_alloc(q ? q : (n ? p : nullptr), n);
+    return q;
+}
+void hp_free(void* p) {
+    heap_prof_free(p);
+    std::free(p);
+}
+int hp_posix_memalign(void** out, size_t align, size_t n) {
+    const int r = posix_memalign(out, align, n);
+    if (r == 0 && out) heap_prof_alloc(*out, n);
+    return r;
+}
+}  // namespace
+
 namespace {
 
 constexpr const char* kTag = "MLR_CRT";
@@ -306,10 +470,16 @@ std::atomic<uint64_t> g_large_malloc_count{0};
 std::atomic<uint64_t> g_large_malloc_bytes{0};
 
 void* darwin_malloc(size_t size) {
-    if (size < kDarwinLargeMallocBytes) return std::malloc(size);
+    if (size < kDarwinLargeMallocBytes) {
+        void* p = std::malloc(size);
+        heap_prof_alloc(p, size);
+        return p;
+    }
     g_large_malloc_count.fetch_add(1, std::memory_order_relaxed);
     g_large_malloc_bytes.fetch_add(size, std::memory_order_relaxed);
-    return std::calloc(1, size);
+    void* p = std::calloc(1, size);
+    heap_prof_alloc(p, size);
+    return p;
 }
 
 // Darwin RuneLocale (__runetype[256] at offset 60 / 0x3c on LP64, no padding after invalid_rune)
@@ -1461,10 +1631,10 @@ void register_darwin_symbols(
     reg("_mprotect", &darwin_mprotect);
     reg("_madvise", &darwin_madvise);
     reg("_malloc", &darwin_malloc);
-    reg("_calloc", &std::calloc);
-    reg("_realloc", &std::realloc);
-    reg("_free", &std::free);
-    reg("_posix_memalign", &posix_memalign);
+    reg("_calloc", &hp_calloc);
+    reg("_realloc", &hp_realloc);
+    reg("_free", &hp_free);
+    reg("_posix_memalign", &hp_posix_memalign);
     reg("_memset_pattern16", &darwin_memset_pattern16);
     reg("_bzero", &darwin_bzero);
     reg("_memchr", static_cast<void* (*)(void*, int, size_t)>(&std::memchr));

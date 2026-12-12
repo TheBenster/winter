@@ -1356,13 +1356,21 @@ void register_metal_framework(loader::SymbolResolver& resolver, vk::VkContext* v
     objc::register_method(g_cls_function, "label", reinterpret_cast<objc::IMP>(+[](MlrMTLFunction* f, objc::SEL) -> void* {
         if (!f) return nullptr;
         auto* ns_cls = objc::lookup_class("NSString");
-        return ns_cls ? objc::mlr_objc_msgSend(ns_cls, objc::register_selector("stringWithUTF8String:"), f->meta.name.c_str()) : nullptr;
+        // A fresh string each call, at +1: handed over to an ARC caller (fork fix, see objc::return_new_object).
+        return objc::return_new_object(
+            ns_cls ? objc::mlr_objc_msgSend(ns_cls, objc::register_selector("stringWithUTF8String:"), f->meta.name.c_str())
+                   : nullptr,
+            __builtin_return_address(0));
     }));
     objc::register_method(g_cls_function, "setLabel:", reinterpret_cast<objc::IMP>(+[](MlrMTLFunction*, objc::SEL, void*) {}));
     objc::register_method(g_cls_function, "name", reinterpret_cast<objc::IMP>(+[](MlrMTLFunction* f, objc::SEL) -> void* {
         if (!f) return nullptr;
         auto* ns_cls = objc::lookup_class("NSString");
-        return ns_cls ? objc::mlr_objc_msgSend(ns_cls, objc::register_selector("stringWithUTF8String:"), f->meta.name.c_str()) : nullptr;
+        // A fresh string each call, at +1: handed over to an ARC caller (fork fix, see objc::return_new_object).
+        return objc::return_new_object(
+            ns_cls ? objc::mlr_objc_msgSend(ns_cls, objc::register_selector("stringWithUTF8String:"), f->meta.name.c_str())
+                   : nullptr,
+            __builtin_return_address(0));
     }));
     // MTLPatchTypeNone: no function of this runtime is a post-tessellation vertex function declared with [[patch]]
     // (Unity asks every vertex function).

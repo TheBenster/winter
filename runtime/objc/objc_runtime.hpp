@@ -141,6 +141,14 @@ T* make_object(ObjcClass* cls, Args&&... args) {
 void* autorelease_pool_push();
 void autorelease_pool_pop(void* token);
 ObjcObject* autorelease_object(ObjcObject* obj);  // returns obj
+// For a framework method that returns an object it has just made at +1 and keeps no reference to, where Cocoa returns
+// it at +0 (convenience constructors such as +stringWithFormat:, getters that build a fresh object). When the game's
+// call site follows ARC's return protocol (`mov x29, x29` at `ra`, then objc_retainAutoreleasedReturnValue or a
+// claim) the +1 is handed over as objc_autoreleaseReturnValue does, so the caller's own release frees the object.
+// Any other caller gets it as before. `ra`: the method's return address (__builtin_return_address(0) in an IMP that
+// objc_msgSend reached by a tail branch). Fork fix (The Long Dark 2.61: Unity's Metal labels leaked ~260 NSStrings a
+// frame through +stringWithFormat: / +stringWithUTF8String: / -[MTLFunction label]).
+void* return_new_object(void* obj, const void* ra);
 class AutoreleasePoolScope {
 public:
     AutoreleasePoolScope() : token_(autorelease_pool_push()) {}
