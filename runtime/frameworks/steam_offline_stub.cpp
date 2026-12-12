@@ -9,7 +9,10 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <fstream>
+#include <sstream>
 #include <unordered_map>
+#include <vector>
 #include <utility>
 
 #include "../core/logger.hpp"
@@ -27,6 +30,37 @@ constexpr const char* kBundleExe = "steam_api";
 
 std::atomic<uint32_t> g_app_id{305620};  // The Long Dark
 bool g_stub_on = false;
+std::string g_game_dir;  // the folder that holds the .app (machlator_steam_dlc.txt is looked for there)
+
+// DLC the game is told it owns (ISteamApps::GetDLCCount / BGetDLCDataByIndex). Default: The Long Dark's
+// "Tales from the Far Territory" (app 2091330). machlator_steam_dlc.txt next to the .app replaces the list:
+// one "<appid> <name>" per line, '#' starts a comment.
+struct Dlc {
+    uint32_t app_id;
+    std::string name;
+};
+std::vector<Dlc> g_dlc = {{2091330, "Tales from the Far Territory"}};
+
+void load_dlc_file() {
+    if (g_game_dir.empty()) return;
+    const std::string path = g_game_dir + "/machlator_steam_dlc.txt";
+    std::ifstream f(path);
+    if (!f) return;
+    std::vector<Dlc> list;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (const size_t h = line.find('#'); h != std::string::npos) line.resize(h);
+        std::istringstream ss(line);
+        uint32_t id = 0;
+        if (!(ss >> id) || !id) continue;
+        std::string name;
+        std::getline(ss >> std::ws, name);
+        while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+        list.push_back({id, name});
+    }
+    g_dlc = std::move(list);
+    MLR_LOGI(kTag, "Steam stub: DLC list from %s: %zu entr%s", path.c_str(), g_dlc.size(), g_dlc.size() == 1 ? "y" : "ies");
+}
 constexpr uint64_t kSteamId = 0x0110000100000001ULL;  // an individual account id in the public universe
 
 // --- The one fake interface object ----------------------------------------------------------------------------
@@ -168,6 +202,37 @@ uint32_t s_install_dir(void*, uint32_t, char* buf, uint32_t size) {
     return 0;
 }
 
+// ISteamApps::GetDLCCount(self) / BGetDLCDataByIndex(self, index, AppId_t* app, bool* available, char* name, int size).
+int32_t s_dlc_count(void*) { return static_cast<int32_t>(g_dlc.size()); }
+bool s_dlc_by_index(void*, int32_t index, uint32_t* app, bool* available, char* name, int32_t size) {
+    if (index < 0 || static_cast<size_t>(index) >= g_dlc.size()) return false;
+    const Dlc& d = g_dlc[static_cast<size_t>(index)];
+    if (app) *app = d.app_id;
+    if (available) *available = true;
+    if (name && size > 0) std::snprintf(name, static_cast<size_t>(size), "%s", d.name.c_str());
+    MLR_LOGI(kTag, "Steam stub: BGetDLCDataByIndex(%d) -> app %u '%s', available", index, d.app_id, d.name.c_str());
+    return true;
+}
+// ISteamApps::GetDlcDownloadProgress(self, app, uint64* downloaded, uint64* total): nothing downloading.
+bool s_dlc_progress(void*, uint32_t, uint64_t* done, uint64_t* total) {
+    if (done) *done = 0;
+    if (total) *total = 0;
+    return false;
+}
+// ISteamApps::BIsDlcInstalled / BIsSubscribedApp with the id logged once per app.
+bool s_app_owned(void*, uint32_t app) {
+    static std::mutex m;
+    static std::set<uint32_t> seen;
+    {
+        std::lock_guard lk(m);
+        if (seen.insert(app).second) MLR_LOGI(kTag, "Steam stub: app / DLC %u -> owned and installed", app);
+    }
+    return true;
+}
+uint64_t s_zero64_self(void*) { return 0; }
+void s_void_self(void*) {}
+int32_t s_zero_i32_self(void*) { return 0; }
+
 struct Named {
     const char* name;  // C name, registered with '_' in front
     void* fn;
@@ -225,9 +290,26 @@ const Named kNamed[] = {
     {"SteamAPI_ISteamClient_GetISteamRemoteStorage", F(s_client_get4), "fake interface"},
     {"SteamAPI_ISteamClient_GetISteamUtils", F(s_client_get3), "fake interface"},
     {"SteamAPI_ISteamApps_BIsSubscribed", F(s_true_self), "true"},
-    {"SteamAPI_ISteamApps_BIsSubscribedApp", F(s_true_self_u32), "true"},
-    {"SteamAPI_ISteamApps_BIsAppInstalled", F(s_true_self_u32), "true"},
-    {"SteamAPI_ISteamApps_BIsDlcInstalled", F(s_true_self_u32), "true"},
+    {"SteamAPI_ISteamApps_BIsSubscribedApp", F(s_app_owned), "true"},
+    {"SteamAPI_ISteamApps_BIsAppInstalled", F(s_app_owned), "true"},
+    {"SteamAPI_ISteamApps_BIsDlcInstalled", F(s_app_owned), "true"},
+    {"SteamAPI_ISteamApps_GetDLCCount", F(s_dlc_count), "DLC list size"},
+    {"SteamAPI_ISteamApps_BGetDLCDataByIndex", F(s_dlc_by_index), "DLC list entry"},
+    {"SteamAPI_ISteamApps_GetDlcDownloadProgress", F(s_dlc_progress), "none"},
+    {"SteamAPI_ISteamApps_InstallDLC", F(s_void_ptr_u64), "no-op"},
+    {"SteamAPI_ISteamApps_UninstallDLC", F(s_void_ptr_u64), "no-op"},
+    // Steam Input stays off: the game then reads pads itself (IOKit HID / GameController, Machlator's virtual pad).
+    {"SteamAPI_ISteamInput_Init", F(s_false_self), "false: the game reads pads through HID"},
+    {"SteamAPI_ISteamInput_Shutdown", F(s_true_self), "true"},
+    {"SteamAPI_ISteamInput_RunFrame", F(s_void_self), "no-op"},
+    {"SteamAPI_ISteamInput_GetConnectedControllers", F(s_zero_i32_self), "0 controllers"},
+    {"SteamAPI_ISteamInput_GetActionSetHandle", F(s_zero64_self), "0"},
+    {"SteamAPI_ISteamInput_GetDigitalActionHandle", F(s_zero64_self), "0"},
+    {"SteamAPI_ISteamInput_GetAnalogActionHandle", F(s_zero64_self), "0"},
+    {"SteamAPI_ISteamController_Init", F(s_false_self), "false"},
+    {"SteamAPI_ISteamController_GetConnectedControllers", F(s_zero_i32_self), "0 controllers"},
+    // Stats are never received (no callbacks): false tells the game not to wait for them.
+    {"SteamAPI_ISteamUserStats_RequestCurrentStats", F(s_false_self), "false (no stats offline)"},
     {"SteamAPI_ISteamApps_BIsLowViolence", F(s_false_self), "false"},
     {"SteamAPI_ISteamApps_BIsCybercafe", F(s_false_self), "false"},
     {"SteamAPI_ISteamApps_BIsVACBanned", F(s_false_self), "false"},
@@ -343,6 +425,8 @@ void* dlsym_fallback(const char* symbol) {
 
 }  // namespace
 
+void set_steam_offline_stub_game_dir(const std::string& dir) { g_game_dir = dir; }
+
 void set_steam_offline_stub_app_id(uint32_t app_id) {
     if (app_id) g_app_id.store(app_id, std::memory_order_relaxed);
 }
@@ -358,6 +442,7 @@ size_t register_steam_offline_stub(loader::SymbolResolver& resolver, loader::Dyl
     }
     if (const char* env = std::getenv("SteamAppId")) set_steam_offline_stub_app_id(static_cast<uint32_t>(std::strtoul(env, nullptr, 10)));
     g_stub_on = true;
+    load_dlc_file();
     init_fake();
     named_entries(g_named_entry, std::make_index_sequence<kNamedCount>{});
     slot_entries(g_slot_entry, std::make_index_sequence<kSlots>{});
@@ -372,6 +457,7 @@ size_t register_steam_offline_stub(loader::SymbolResolver& resolver, loader::Dyl
     MLR_LOGI(kTag, "Steam offline stub on (%zu named symbols + %zu generic slots) for %s / %s: SteamAPI_Init -> true, "
              "interfaces -> one fake object, app id %u; no callbacks, no network", kNamedCount, kSlots, kLib,
              kBundleExe, g_app_id.load());
+    for (const Dlc& d : g_dlc) MLR_LOGI(kTag, "Steam stub: DLC %u '%s' reported as owned", d.app_id, d.name.c_str());
     return kNamedCount;
 }
 

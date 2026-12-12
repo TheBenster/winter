@@ -2355,6 +2355,7 @@ int run_game(const RunnerConfig& cfg) {
                             ::stat((paths.bundle_dir + "/machlator_steam_offline_stub").c_str(), &st_marker) == 0;
         MLR_LOGI(kTag, "Steam offline stub: game setting %s, marker file %s (looked in %s)",
                  cfg.steam_offline_stub ? "on" : "off", marker ? "present" : "absent", parent.c_str());
+        frameworks::set_steam_offline_stub_game_dir(parent);
         frameworks::register_steam_offline_stub(resolver, dyld, cfg.steam_offline_stub || marker);
     }
     if (warm_up_pso_library(cfg)) return 0;
