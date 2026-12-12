@@ -56,6 +56,7 @@
 #include "../darwin/thread_policy.hpp"
 #include "../frameworks/darwin_compat_shims.hpp"
 #include "../frameworks/discord_stub.hpp"
+#include "../frameworks/steam_offline_stub.hpp"
 #include "../frameworks/frameworks_core.hpp"
 #include "../frameworks/frameworks_ext.hpp"
 #include "../frameworks/host_net.hpp"
@@ -2073,6 +2074,7 @@ loader::LoadedImage* load_game_image(const std::string& exe_path, loader::DyldRu
         return nullptr;
     }
     frameworks::report_discord_stub_unknown(dyld.resolver());
+    frameworks::report_steam_offline_stub_unknown(dyld.resolver());
     apply_cpu_compat_patches(main_img);
     GameImage gi;
     gi.image = main_img;
@@ -2343,6 +2345,18 @@ int run_game(const RunnerConfig& cfg) {
     // HTTP, certificate checks and the keychain on the host's network (frameworks_net.inl): last, so they replace the
     // offline fallbacks of the same names above.
     frameworks::register_host_net_shims(resolver);
+    // Steam offline stub (game setting): after every other shim, so its answers replace the offline Steam shim's.
+    // Also on when a marker file "machlator_steam_offline_stub" lies next to the .app (or inside it): no launcher
+    // setting needed (fork addition, set with adb).
+    {
+        struct stat st_marker{};
+        const std::string parent = paths.bundle_dir.substr(0, paths.bundle_dir.find_last_of('/'));
+        const bool marker = ::stat((parent + "/machlator_steam_offline_stub").c_str(), &st_marker) == 0 ||
+                            ::stat((paths.bundle_dir + "/machlator_steam_offline_stub").c_str(), &st_marker) == 0;
+        MLR_LOGI(kTag, "Steam offline stub: game setting %s, marker file %s (looked in %s)",
+                 cfg.steam_offline_stub ? "on" : "off", marker ? "present" : "absent", parent.c_str());
+        frameworks::register_steam_offline_stub(resolver, dyld, cfg.steam_offline_stub || marker);
+    }
     if (warm_up_pso_library(cfg)) return 0;
     if (!markers.no_shader_pretranslate) {
         // After the warm-up (which needs the cores) and in parallel with the game's start: every shader of the shader

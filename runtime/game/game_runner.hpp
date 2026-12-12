@@ -55,6 +55,9 @@ struct RunnerConfig {
     // Game setting "Disable Discord SDK" (on by default): a bundled libdiscord_partner_sdk.dylib is replaced by the
     // runtime's offline stub (frameworks/discord_stub.hpp); off = the game's own library is mapped.
     bool discord_stub = true;
+    // Game setting "Steam offline stub" (off by default; fork addition): libsteam_api answers as if Steam ran
+    // offline and SteamAPI_Init succeeds (frameworks/steam_offline_stub.hpp). Ignored while the Steam mode is on.
+    bool steam_offline_stub = false;
     // Game setting "HDR output" (off by default, 2026-12-12): with it on, a phone whose panel and surface take HDR10
     // tells the game an EDR headroom and gives an HDR layer an HDR10 swapchain (configure_hdr_output). Off = the game
     // is told EDR 1.0 and a PQ frame it still makes is decoded and tone-mapped to SDR by the present pass. The HDR10

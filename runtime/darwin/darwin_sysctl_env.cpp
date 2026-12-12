@@ -526,6 +526,8 @@ struct DlsymOverride {
     DlsymOverrideFn fn = nullptr;
 };
 DlsymOverride g_dlsym_override;
+// set_dlsym_host_fallback: written before the game starts, read without a lock.
+DlsymOverrideFn g_dlsym_host_fallback = nullptr;
 
 // --- Epic sign-in for EOS SDK games that call the SDK through dlsym (Unity: PlayEveryWare's EOS plugin) ---
 // A game the Epic store tab installed is started with Epic's launcher arguments: -AUTH_TYPE=exchangecode and a fresh
@@ -617,6 +619,10 @@ extern "C" void darwin_set_epic_exchange_code(const char* code) {
 
 void set_dlsym_override(const std::string& image_basename, DlsymOverrideFn fn) {
     g_dlsym_override = {image_basename, fn};
+}
+
+void set_dlsym_host_fallback(DlsymOverrideFn fn) {
+    g_dlsym_host_fallback = fn;
 }
 
 namespace {
@@ -806,6 +812,7 @@ extern "C" void* darwin_dlsym(void* handle, const char* symbol) {
             // made under the C name.
             res = g_dyld->resolver().resolve("", std::string("_") + symbol, true);
             if (!res) res = g_dyld->resolver().resolve("", symbol, true);
+            if (!res && g_dlsym_host_fallback) res = g_dlsym_host_fallback(symbol);
         }
     } else {
         auto* img = static_cast<loader::LoadedImage*>(handle);

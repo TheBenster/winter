@@ -106,6 +106,18 @@ class MainActivity : Activity() {
         return null
     }
 
+    /** The Steam API library the game ships (libsteam_api.dylib or Steamworks.NET's steam_api.bundle), null when none. */
+    private fun steamApiLibrary(): String? {
+        val contents = File(game.appDir, "Contents")
+        for (dir in listOf(File(contents, "MacOS"), File(contents, "Frameworks"), File(contents, "PlugIns"))) {
+            dir.listFiles()?.firstOrNull { f ->
+                val n = f.name.lowercase(Locale.ROOT)
+                n == "libsteam_api.dylib" || n == "steam_api.bundle"
+            }?.let { return it.name }
+        }
+        return null
+    }
+
     // Persistent state (SharedPreferences: only the launcher writes these)
     private var renderHeight = GameActivity.DEFAULT_RENDER_HEIGHT
     private var alarmSec = 0
@@ -125,6 +137,7 @@ class MainActivity : Activity() {
     /** Memory the game is told the machine has, MiB; 0 = the device's real RAM. */
     private var gameRamMb = 0
     private var discordStub = true
+    private var steamOfflineStub = false
     /** Mac App Store game: the en0 address of the Mac it was downloaded on (RunnerConfig::mac_address); "" = none. */
     private var macAddress = ""
     /** True if the bundle is known to check a Mac App Store receipt (observed exit(173) even without _MASReceipt). */
@@ -403,6 +416,7 @@ class MainActivity : Activity() {
         }
         gameRamMb = p.getInt(LogStorage.KEY_GAME_RAM_MB, 0).let { if (it in GAME_RAM_OPTIONS_MB) it else 0 }
         discordStub = p.getBoolean(LogStorage.KEY_DISCORD_STUB, true)
+        steamOfflineStub = p.getBoolean(LogStorage.KEY_STEAM_OFFLINE_STUB, false)
         macAddress = p.getString(LogStorage.KEY_MAC_ADDRESS, "") ?: ""
         if (macAddress.isEmpty()) {
             val savedGlobal = getSharedPreferences(LogStorage.PREFS_NAME, MODE_PRIVATE)
@@ -455,6 +469,7 @@ class MainActivity : Activity() {
             .putInt(LogStorage.KEY_AB_FLAGS, abFlags)
             .putInt(LogStorage.KEY_GAME_RAM_MB, gameRamMb)
             .putBoolean(LogStorage.KEY_DISCORD_STUB, discordStub)
+            .putBoolean(LogStorage.KEY_STEAM_OFFLINE_STUB, steamOfflineStub)
             .putString(LogStorage.KEY_MAC_ADDRESS, macAddress)
             .putBoolean(LogStorage.KEY_APP_STORE_CHECK, appStoreCheck)
             .putBoolean(KEY_STEAM_MODE, steamMode)
@@ -1543,6 +1558,26 @@ class MainActivity : Activity() {
             col.addView(discord, ui.panelLp())
         }
 
+        // Only for a game that ships the Steam API (fork addition; first user: The Long Dark, -998 without Steam).
+        val steamLib = steamApiLibrary()
+        if (steamLib != null) {
+            val steam = ui.panel(Ui.ACCENT)
+            steam.addView(ui.header("", "Steam", "STUB"))
+            val (row, _) = ui.toggle(tr("Steam offline stub", "Офлайн-заглушка Steam", "Офлайн-заглушка Steam"),
+                tr("For a single-player game you own whose start needs Steam: $steamLib answers as if Steam ran " +
+                    "offline (SteamAPI_Init succeeds). No achievements, cloud or online. Ignored when the game " +
+                    "starts with Steam.",
+                    "Для одиночной игры, которой вы владеете и которой для старта нужен Steam: $steamLib отвечает так, " +
+                    "будто Steam запущен офлайн (SteamAPI_Init успешен). Без достижений, облака и онлайна. " +
+                    "Не действует при запуске со Steam.",
+                    "Для одиночної гри, якою ви володієте і якій для старту потрібен Steam: $steamLib відповідає так, " +
+                    "ніби Steam запущено офлайн (SteamAPI_Init успішний). Без досягнень, хмари й онлайну. " +
+                    "Не діє під час запуску зі Steam."),
+                steamOfflineStub) { steamOfflineStub = it; savePrefs() }
+            steam.addView(row)
+            col.addView(steam, ui.panelLp())
+        }
+
         val about = ui.panel(Ui.DIM)
         about.addView(ui.header("06", tr("About", "О программе", "Про програму"), "BUILD"))
         about.addView(ui.stat(tr("Version", "Версия", "Версія"), appVersion(), Ui.TEXT))
@@ -2557,6 +2592,7 @@ class MainActivity : Activity() {
             putExtra(GameActivity.EXTRA_LSFG_DLL, lsfgDll().takeIf { it.exists() }?.absolutePath ?: "")
             putExtra(GameActivity.EXTRA_GAME_RAM_MB, gameRamMb)
             putExtra(GameActivity.EXTRA_DISCORD_STUB, discordStub)
+            putExtra(GameActivity.EXTRA_STEAM_OFFLINE_STUB, steamOfflineStub)
             putExtra(GameActivity.EXTRA_MAC_ADDRESS, if (isAppStoreGame()) macAddress else "")
         }
         launchOverride = null  // the next start asks again unless a choice is kept

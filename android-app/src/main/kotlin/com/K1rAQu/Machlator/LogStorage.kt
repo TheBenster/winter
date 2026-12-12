@@ -27,6 +27,7 @@ object LogStorage {
     const val KEY_DEBUG_MODE = "debug_mode"           // the debug tab's switch: off = none of its values is applied
     const val KEY_WIDESCREEN = "widescreen"           // 0.1.102-0.1.103 only; now in LiveSettings (read once from here)
     const val KEY_GAME_RAM_MB = "game_ram_mb"         // memory the game is told the machine has, MiB; 0 = real
+    const val KEY_STEAM_OFFLINE_STUB = "steam_offline_stub"  // libsteam_api answered as Steam running offline (default off)
     const val KEY_DISCORD_STUB = "discord_stub"       // a bundled Discord SDK replaced by the runtime's stub (default on)
     const val KEY_MAC_ADDRESS = "mac_address"         // Mac App Store game: en0 address of the Mac it came from ("" = none)
     const val KEY_LAST_MAC_ADDRESS = "last_mac_address" // global prefs: last valid Mac en0 address entered, reused for new games

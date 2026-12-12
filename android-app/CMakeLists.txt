@@ -56,6 +56,7 @@ add_library(machlator SHARED
     "${RUNTIME_DIR}/frameworks/av_objects.cpp"
     "${RUNTIME_DIR}/darwin/darwin_libarchive.cpp"
     "${RUNTIME_DIR}/frameworks/discord_stub.cpp"
+    "${RUNTIME_DIR}/frameworks/steam_offline_stub.cpp"
     "${RUNTIME_DIR}/audio/audio_shim.cpp"
     "${RUNTIME_DIR}/graphics/vulkan/vk_context.cpp"
     "${RUNTIME_DIR}/graphics/vulkan/gpu_allocator.cpp"

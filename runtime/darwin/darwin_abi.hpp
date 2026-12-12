@@ -285,6 +285,9 @@ void add_virtual_dir_entry(const std::string& dir_suffix, const std::string& nam
 // Before the game starts; one library (gog_services.cpp).
 using DlsymOverrideFn = void* (*)(const char* symbol);
 void set_dlsym_override(const std::string& image_basename, DlsymOverrideFn fn);
+// dlsym on a host-provided library's pseudo handle (or RTLD_DEFAULT) that found nothing asks `fn` last (gets the C name
+// as passed; null = still not found). Before the game starts; one user (steam_offline_stub.cpp, fork addition).
+void set_dlsym_host_fallback(DlsymOverrideFn fn);
 
 // File I/O journal (darwin_errno_fs.cpp): failed and short reads of the game's files, and the files it opened last.
 // write_file_io_report: one summary line ("File reads: N failed, M short in K file(s)"); with `details` (a crash on

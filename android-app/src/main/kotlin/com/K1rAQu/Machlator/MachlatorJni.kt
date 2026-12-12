@@ -313,6 +313,11 @@ object MachlatorJni {
     @JvmStatic
     external fun nativeSetDiscordStub(on: Boolean)
 
+    // Game setting "Steam offline stub": true = libsteam_api answers as if Steam ran offline (SteamAPI_Init succeeds).
+    // Ignored while the Steam mode is on. Before nativeRunGame.
+    @JvmStatic
+    external fun nativeSetSteamOfflineStub(on: Boolean)
+
     // Game setting "HDR output" (off by default): true = an HDR10 window when the game asks for HDR and the phone can
     // show it; false = the game is told the screen is SDR, its PQ frames are tone-mapped to SDR. Before nativeRunGame.
     @JvmStatic
