@@ -3246,6 +3246,7 @@ void set_app_identity(const std::string& bundle_id, const std::string& executabl
     g_executable_name = executable_name;
 }
 const std::string& app_executable_name() { return g_executable_name; }
+const std::string& app_bundle_id() { return g_bundle_id; }
 void set_run_loop_max_ms(uint64_t max_ms) { g_run_loop_max_ms.store(max_ms, std::memory_order_relaxed); }
 void request_app_quit() {
     g_quit_state.store(1, std::memory_order_release);

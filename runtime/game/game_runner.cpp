@@ -1663,9 +1663,16 @@ gfx::vk::VkDriverConfig configure_driver(const RunnerConfig& cfg, const MarkerSe
         const bool turnip = !cfg.vk_driver_lib.empty() &&
                             (drv.find("freedreno") != std::string::npos || drv.find("turnip") != std::string::npos);
         if (turnip && !tu_mode) {
-            if (m.turnip_gmem) {
-                MLR_LOGW(kTag, "%s/machlator_turnip_gmem exists: Turnip picks GMEM or sysmem per render pass itself "
-                         "(single-frame dark objects in GMEM on v27 A8xx, docs/workarounds.md)", m.marker_dir.c_str());
+            // 0.3.73, The Long Dark (Unity, built-in deferred renderer). Log machlator_20261213_002340 (episode 5, GPU
+            // 97 % busy): one render pass took 9.9 of the frame's ~18 ms. It is the light buffer (1336x752, 13.5
+            // passes and 106 draws a frame), where every light volume is blended into the target. In sysmem each of
+            // those blends reads and writes memory; in GMEM they stay on the chip. Turnip chooses per pass here.
+            const bool unity_deferred = frameworks::app_bundle_id().rfind("com.Hinterland.", 0) == 0;
+            if (m.turnip_gmem || unity_deferred) {
+                MLR_LOGW(kTag, "Turnip picks GMEM or sysmem per render pass itself (%s; single-frame dark objects in "
+                         "GMEM on v27 A8xx, docs/workarounds.md)",
+                         unity_deferred ? "The Long Dark: deferred light passes blend on the chip"
+                                        : "marker machlator_turnip_gmem");
             } else {
                 tu_debug += tu_debug.empty() ? "sysmem" : ",sysmem";
                 MLR_LOGI(kTag, "Turnip: render passes in sysmem (TU_DEBUG +sysmem): its GMEM path leaves single-frame "
