@@ -96,6 +96,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         const val EXTRA_EXE_PATH = "exe_path"
         const val EXTRA_DATA_DIR = "data_dir"
         const val EXTRA_LOG_PATH = "log_path"
+        // Arguments a game gave the program it started in its place ("open X.app --args ..."; MachlatorJni.launchApp).
+        const val EXTRA_PROGRAM_ARGS = "program_args"
         const val EXTRA_ALARM_SEC = "alarm_sec"
         const val EXTRA_DEBUG_LOG = "debug_log"
         const val EXTRA_DEBUG_MODE = "debug_mode"             // the Debug tab's switch: Debug-only choices (FSR 4) apply
@@ -1553,7 +1555,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         MachlatorJni.nativeSetSocName(SocNames.brand())
         // The game's controller rumble (CoreHaptics): the real controller's motors, else the phone's vibrator.
         Rumble.attach(this)
-        if (!psoWarmupOnly) MachlatorJni.attachUrlOpener(this)
+        if (!psoWarmupOnly) {
+            MachlatorJni.attachUrlOpener(this)
+            MachlatorJni.attachAppLauncher(this, intent)  // a program the game starts in its place (WINTERMUTE)
+        }
         // The HUD's updater (it finds the temperature sensors on its first runs, on this thread) starts with the game's
         // start, after the screen's turn (settleScreen), not in the middle of it.
         if (screenSettled.count == 0L) perfHandler.postDelayed(perfUpdater, 250L)
@@ -1569,6 +1574,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             // A game started through a launch script (launcher.sh / Launch.sh): what the library read from it, as data.
             GameLibrary.current?.takeIf { it.launchArgs.isNotEmpty() || it.launchEnv.isNotEmpty() || it.launchCwd.isNotEmpty() }?.let {
                 if (!psoWarmupOnly) MachlatorJni.nativeSetLaunchScript(it.launchArgs.toTypedArray(), it.launchEnv.toTypedArray(), it.launchCwd)
+            }
+            // The arguments the previous game gave this program when it started it in its place (The Long Dark:
+            // "-skipintro" for WINTERMUTE).
+            intent.getStringArrayExtra(EXTRA_PROGRAM_ARGS)?.takeIf { it.isNotEmpty() && !psoWarmupOnly }?.let {
+                MachlatorJni.nativeSetStoreArgs(it)
             }
             // 1. The store's sign-in, on the start screen (user, 2026-12-10), before anything is compiled: a game
             // installed from Epic starts the way Epic's launcher starts it, signed in with a fresh one-time code; a game

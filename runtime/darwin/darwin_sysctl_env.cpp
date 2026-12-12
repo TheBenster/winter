@@ -10,6 +10,7 @@
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/sysinfo.h>
 #include <unistd.h>
 
@@ -27,9 +28,12 @@
 #include <unordered_map>
 #include <vector>
 
+#include "darwin_crt.hpp"
 #include "../core/device_info.hpp"
 #include "../core/logger.hpp"
 #include "../loader/dyld_compat.hpp"
+
+extern "C" int* darwin___error();
 
 namespace machlator::darwin {
 namespace {
@@ -707,6 +711,98 @@ extern "C" char** darwin_backtrace_symbols(void* const* addrs, int n) {
     return out;
 }
 
+namespace {
+// --- Programs a game starts with fork + execvp P/Invoked from "libc" (fork addition, 2026-12-12) ---------------------
+// IL2CPP opens a [DllImport("libc")] by the bare name ("libc", then "libc.dylib" ...); macOS's dyld finds it in
+// /usr/lib. Its handle here is libSystem's, except for two functions. The Long Dark 2.61: ExternalProcess.RunCommand
+// is `pid = fork(); if (pid == 0) { execvp(cmd, args); }  return pid != -1;` (GameAssembly 0x11c2b74) - the child's
+// branch just returns after a failed execvp. fork() = 0 therefore runs that branch on the calling thread and nothing
+// else; execvp records the .app the arguments name ("open ... <x>.app --args ..."), and the game quits by itself
+// (Utils.QuitAndRunApplication). At the end of the process the bundle goes to the Android app (commit_app_launch).
+// Up to 0.3.68 dlopen("libc") failed: DllNotFoundException, and WINTERMUTE in the main menu did nothing.
+constexpr intptr_t kPinvokeLibcHandle = 4;
+
+bool is_bare_libc_name(const char* path) {
+    static const char* const kNames[] = {"libc", "libc.dylib", "libSystem", "libSystem.dylib", "libSystem.B.dylib"};
+    for (const char* n : kNames) {
+        if (std::strcmp(path, n) == 0) return true;
+    }
+    return false;
+}
+
+std::mutex g_launch_mtx;
+std::string g_launch_bundle;  // host path of the requested .app, "" = none
+std::vector<std::string> g_launch_args;
+std::atomic<AppLaunchSink> g_launch_sink{nullptr};
+
+int pinvoke_fork() {
+    MLR_LOGI(kTag, "fork() from a P/Invoke to libc -> 0: the caller's child branch (execvp of a program) runs on its "
+             "thread; no process is made");
+    return 0;
+}
+
+// "<...>/X.app" from "<...>/X.app", "<...>/X.app/" or "<...>/X.app/Contents/MacOS/x"; "" when the path names no bundle.
+std::string bundle_of(std::string p) {
+    while (p.size() > 1 && p.back() == '/') p.pop_back();
+    const size_t at = p.find(".app/");
+    if (at != std::string::npos) return p.substr(0, at + 4);
+    return p.size() > 4 && p.compare(p.size() - 4, 4, ".app") == 0 ? p : std::string();
+}
+
+int pinvoke_execvp(const char* file, char* const* argv) {
+    std::string line;
+    std::vector<std::string> args;
+    for (char* const* a = argv; a && *a; ++a) {
+        args.emplace_back(*a);
+        line += line.empty() ? "" : " ";
+        line += *a;
+    }
+    std::string bundle;
+    std::vector<std::string> extra;
+    bool after_args = false;
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (after_args) {
+            extra.push_back(args[i]);
+        } else if (args[i] == "--args") {
+            after_args = true;
+        } else if (bundle.empty()) {
+            const std::string b = bundle_of(remap_darwin_path(args[i].c_str()));
+            struct stat st {};
+            if (!b.empty() && ::stat(b.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) bundle = b;
+        }
+    }
+    if (bundle.empty()) {
+        MLR_LOGW(kTag, "execvp('%s') from a P/Invoke to libc: [%s] names no .app bundle here -> ENOENT",
+                 file ? file : "(null)", line.c_str());
+    } else {
+        std::lock_guard lk(g_launch_mtx);
+        g_launch_bundle = bundle;
+        g_launch_args = extra;
+        MLR_LOGI(kTag, "execvp('%s') from a P/Invoke to libc: [%s] -> %s is started when this game ends (%zu "
+                 "argument(s) for it)", file ? file : "(null)", line.c_str(), bundle.c_str(), extra.size());
+    }
+    *darwin___error() = kDarwinENOENT;  // the "child" goes on as after a failed exec: RunCommand returns
+    return -1;
+}
+}  // namespace
+
+void set_app_launch_sink(AppLaunchSink sink) { g_launch_sink.store(sink); }
+
+void commit_app_launch() {
+    std::string bundle;
+    std::vector<std::string> args;
+    {
+        std::lock_guard lk(g_launch_mtx);
+        bundle.swap(g_launch_bundle);
+        args.swap(g_launch_args);
+    }
+    if (bundle.empty()) return;
+    const AppLaunchSink sink = g_launch_sink.load();
+    const bool ok = sink && sink(bundle, args);
+    MLR_LOGI(kTag, "Program the game asked for: %s -> %s", bundle.c_str(),
+             ok ? "handed to the app, which starts it after this process" : "not started (no launcher here)");
+}
+
 extern "C" void* darwin_dlopen(const char* path, int /*mode*/) {
     t_dl_error.clear();
     if (!g_dyld) {
@@ -728,6 +824,11 @@ extern "C" void* darwin_dlopen(const char* path, int /*mode*/) {
         // Its exports are host shims (e.g. the offline Steam API): dlsym on the pseudo handle searches them.
         MLR_LOGI(kTag, "dlopen(%s) -> host-provided library (runtime shim)", path);
         return reinterpret_cast<void*>(1);
+    }
+    if (is_bare_libc_name(path)) {
+        MLR_LOGI(kTag, "dlopen(%s) -> the runtime's libSystem (a P/Invoke's bare name; fork / execvp start programs "
+                 "after the game quits)", path);
+        return reinterpret_cast<void*>(kPinvokeLibcHandle);
     }
     if (is_system_libc_dylib(path)) {
         // macOS's C library under one of its names (part of libSystem): its functions are the runtime's libSystem
@@ -802,6 +903,11 @@ extern "C" void* darwin_dlsym(void* handle, const char* symbol) {
                  caller_name ? caller_name : "?", static_cast<unsigned long>(caller_pc - caller_base), res);
         if (!res) t_dl_error = std::string("dlsym(") + symbol + "): symbol not found";
         return eos_login::wrap(symbol, res);
+    }
+    if (handle == reinterpret_cast<void*>(kPinvokeLibcHandle)) {
+        if (std::strcmp(symbol, "fork") == 0) return reinterpret_cast<void*>(&pinvoke_fork);
+        if (std::strcmp(symbol, "execvp") == 0) return reinterpret_cast<void*>(&pinvoke_execvp);
+        handle = reinterpret_cast<void*>(1);  // every other function: libSystem's
     }
     if (handle == reinterpret_cast<void*>(1) || handle == reinterpret_cast<void*>(-2) /* RTLD_DEFAULT */) {
         for (uint32_t i = 0; i < g_dyld->image_count(); ++i) {

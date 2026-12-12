@@ -61,6 +61,65 @@ object MachlatorJni {
     @JvmStatic
     external fun nativeSetUrlOpener(present: Boolean)
 
+    // --- A macOS program the game starts in its place before it quits (fork addition, 2026-12-12) ---
+    // The Long Dark: WINTERMUTE in the main menu runs its own .app (Utils.QuitAndRunApplication, "open X.app") and
+    // quits. The runtime hands that bundle over at the end of the game's process; it starts as the next game run with
+    // the settings of this one (RelaunchActivity waits in the app's main process until this process is gone).
+
+    @Volatile private var launchActivity: android.app.Activity? = null
+    @Volatile private var launchTemplate: android.content.Intent? = null
+
+    /** Before nativeRunGame: [template] is the game screen's own start (its extras are copied for the next run). */
+    fun attachAppLauncher(activity: android.app.Activity, template: android.content.Intent) {
+        launchActivity = activity
+        launchTemplate = android.content.Intent(template)
+        nativeSetAppLauncher(true)
+    }
+
+    /** Called by the runtime while the game's process ends. True: the next run of [bundle] is on its way. */
+    @JvmStatic
+    fun launchApp(bundle: String, args: Array<String>): Boolean {
+        val activity = launchActivity ?: return false
+        val template = launchTemplate ?: return false
+        val app = java.io.File(bundle)
+        val exe = MacBundles.inspect(app)?.executable ?: return false
+        val oldLog = template.getStringExtra(GameActivity.EXTRA_LOG_PATH).orEmpty()
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+        val logDir = java.io.File(oldLog).parentFile
+        val target = android.content.Intent(template).apply {
+            putExtra(GameActivity.EXTRA_APP_BUNDLE, app.absolutePath)
+            putExtra(GameActivity.EXTRA_EXE_PATH, exe.absolutePath)
+            putExtra(GameActivity.EXTRA_GAME_ROOT, app.parentFile?.absolutePath ?: app.absolutePath)
+            if (logDir != null) putExtra(GameActivity.EXTRA_LOG_PATH, java.io.File(logDir, "machlator_${stamp}.log").absolutePath)
+            putExtra(GameActivity.EXTRA_PSO_WARMUP_ONLY, false)
+            putExtra(GameActivity.EXTRA_PROGRAM_ARGS, args)
+        }
+        android.util.Log.i("MLR_FW", "launchApp: $bundle (${args.joinToString(" ")}) -> ${exe.absolutePath}")
+        val ok = java.util.concurrent.atomic.AtomicBoolean(false)
+        val done = java.util.concurrent.CountDownLatch(1)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try {
+                activity.startActivity(
+                    android.content.Intent(activity, RelaunchActivity::class.java)
+                        .putExtra(RelaunchActivity.EXTRA_TARGET, target)
+                        .putExtra(RelaunchActivity.EXTRA_OLD_PID, android.os.Process.myPid())
+                )
+                @Suppress("DEPRECATION")
+                activity.overridePendingTransition(0, 0)
+                ok.set(true)
+            } catch (e: RuntimeException) {
+                android.util.Log.w("MLR_FW", "launchApp: the next run was not started: $e")
+            } finally {
+                done.countDown()
+            }
+        }
+        done.await(3, java.util.concurrent.TimeUnit.SECONDS)
+        return ok.get()
+    }
+
+    @JvmStatic
+    external fun nativeSetAppLauncher(present: Boolean)
+
     // Before nativeRunGame: the game's NSURLConnection requests and SecTrust checks go to HostNet (Android's network
     // and the phone's trusted authorities). false = the game has no network (every request fails "not connected").
     @JvmStatic

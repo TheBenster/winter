@@ -1239,6 +1239,7 @@ UnityLogCopy& unity_log_copy() {
 void on_process_end() {
     unity_log_copy().finish();
     gfx::vk::restore_gpu_power_signal_safe();
+    darwin::commit_app_launch();  // a program the game asked to start in its place (QuitAndRunApplication)
 }
 
 // --- exec: a program of the game starts another one in its place ------------------------------------------------------
@@ -2455,6 +2456,7 @@ int run_game(const RunnerConfig& cfg) {
         const size_t n = std::strlen(s);
         MLR_LOGI(kTag, "%.*s", static_cast<int>(n > 0 && s[n - 1] == '\n' ? n - 1 : n), s);
     }, false);
+    darwin::commit_app_launch();  // main() returned: a program the game asked to start in its place goes now
     // Deliberately never freed: see GameWorld above. The launcher ends the process right after this returns.
     (void)world.release();
     gfx::metal::shutdown_flush();  // pipeline cache + log

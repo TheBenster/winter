@@ -13,6 +13,7 @@
 
 #include "core/device_info.hpp"
 #include "core/logger.hpp"
+#include "darwin/darwin_crt.hpp"
 #include "frameworks/frameworks_core.hpp"
 #include "frameworks/host_net.hpp"
 #include "game/game_profile.hpp"
@@ -229,6 +230,33 @@ bool open_url_in_browser(const char* url) {
     return ok;
 }
 
+// A macOS program the game asked to start in its place (darwin::commit_app_launch, at the end of the game's process)
+// -> MachlatorJni.launchApp(bundle, args): the app starts that bundle as the next game run (fork addition, 2026-12-12).
+jmethodID g_launch_app = nullptr;
+bool launch_app_after_exit(const std::string& bundle, const std::vector<std::string>& args) {
+    if (!g_vm || !g_jni_class || !g_launch_app) return false;
+    bool ok = false;
+    run_on_jni_stack([&] {
+        VmThread vm;
+        JNIEnv* env = vm.env();
+        if (!env || env->PushLocalFrame(16 + static_cast<jint>(args.size())) != 0) return;
+        jclass str_cls = env->FindClass("java/lang/String");
+        jobjectArray arr = str_cls ? env->NewObjectArray(static_cast<jsize>(args.size()), str_cls, nullptr) : nullptr;
+        for (size_t i = 0; arr && i < args.size(); ++i) {
+            env->SetObjectArrayElement(arr, static_cast<jsize>(i), env->NewStringUTF(args[i].c_str()));
+        }
+        jstring b = env->NewStringUTF(bundle.c_str());
+        if (arr && b) ok = env->CallStaticBooleanMethod(g_jni_class, g_launch_app, b, arr) == JNI_TRUE;
+        if (env->ExceptionCheck()) {
+            const std::string exc = take_jni_exception(env);
+            MLR_LOGW("MLR_FW", "launchApp: exception: %s", exc.c_str());
+            ok = false;
+        }
+        env->PopLocalFrame(nullptr);
+    });
+    return ok;
+}
+
 void host_http_impl(const machlator::frameworks::HostHttpRequest& req, machlator::frameworks::HostHttpResponse& resp) {
     VmThread vm;
     JNIEnv* env = vm.env();
@@ -419,6 +447,19 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetUrlOpener(JNIEnv* env, jclass cl
     if (!g_open_url) g_open_url = env->GetStaticMethodID(g_jni_class, "openUrl", "(Ljava/lang/String;)Z");
     if (env->ExceptionCheck()) env->ExceptionClear();
     machlator::frameworks::set_open_url_sink(g_open_url ? &open_url_in_browser : nullptr);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetAppLauncher(JNIEnv* env, jclass clazz, jboolean present) {
+    if (present != JNI_TRUE) {
+        machlator::darwin::set_app_launch_sink(nullptr);
+        return;
+    }
+    if (!g_vm) env->GetJavaVM(&g_vm);
+    if (!g_jni_class) g_jni_class = static_cast<jclass>(env->NewGlobalRef(clazz));
+    if (!g_launch_app) g_launch_app = env->GetStaticMethodID(g_jni_class, "launchApp", "(Ljava/lang/String;[Ljava/lang/String;)Z");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    machlator::darwin::set_app_launch_sink(g_launch_app ? &launch_app_after_exit : nullptr);
 }
 
 extern "C" JNIEXPORT jint JNICALL

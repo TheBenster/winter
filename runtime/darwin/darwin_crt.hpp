@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "../loader/dyld_compat.hpp"
 #include "../loader/symbol_resolver.hpp"
@@ -33,5 +34,13 @@ void heap_prof_alloc(void* p, size_t n);
 void heap_prof_free(void* p);
 // Called right before the process ends (the runner puts the GPU's power settings back there).
 void set_process_end_hook(void (*hook)());
+// A macOS program the game asked to start in its place before it quits (fork addition, 2026-12-12). The Long Dark's
+// Utils.QuitAndRunApplication runs "open <...>.app --args ..." with fork + execvp P/Invoked from "libc", then quits:
+// its menu starts WINTERMUTE (a separate .app) this way. darwin_dlsym answers those two calls for the handle of the
+// bare name "libc": fork returns 0 and the "child" execvp records the bundle; commit_app_launch, at the end of the
+// process, hands it to the sink (the Android app starts that bundle as a new game run).
+using AppLaunchSink = bool (*)(const std::string& bundle, const std::vector<std::string>& args);
+void set_app_launch_sink(AppLaunchSink sink);
+void commit_app_launch();
 
 }  // namespace machlator::darwin
