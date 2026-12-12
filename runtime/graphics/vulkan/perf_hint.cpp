@@ -46,7 +46,15 @@ constexpr int64_t kMinActualNs = 100'000;
 // target only when a frame thread is busy for the whole frame period, which is when the CPU starts to limit the frame
 // rate. Spin-waiting counts as CPU time (sched_yield loops), so a spinning thread can look busy; the log names the
 // thread that was the busiest most often.
-constexpr const char* kMeasureText = "busiest hinted thread's CPU time per frame vs the pacing period (V2)";
+// 0.3.72: the target is 0.75 x the pacing period. The Long Dark, with its engine workers off the prime cores (0.3.71),
+// left the main thread alone on the prime cluster. At a target of the full period, the system let that cluster idle
+// at 1.05 GHz (it had run at 1.8 GHz while the workers shared it). The main thread then used 11 ms of CPU time in a
+// 17 ms period on average, and single frames reached 22 ms, so presents came up to 45 ms apart. A thread busy for
+// three quarters of the period is now "on target": the clocks rise before a frame misses its slot. GPU-bound, the
+// period is the GPU's frame time, and the CPU threads stay far below three quarters of it (no needless boost, the
+// point of V2).
+constexpr double kV2TargetScale = 0.75;
+constexpr const char* kMeasureText = "busiest hinted thread's CPU time per frame vs 0.75 x the pacing period (V2)";
 constexpr const char* kLegacyMeasureText = "LEGACY frame period minus pacing waits vs 0.9 x GPU time per frame";
 std::atomic<bool> g_legacy_measure{false};
 // A failed createSession is tried again (0.1.224): in 0.1.223 the first try came during start-up, when the game starts
@@ -582,7 +590,7 @@ void log_window(int64_t now) {
                  static_cast<unsigned long long>(g_win.target_updates), g_win.actual_sum / n, g_win.actual_max,
                  g_win.wait_sum / n, cpu, static_cast<unsigned long long>(g_win.report_errors), g_win.last_error, hb);
     } else {
-        MLR_LOGI(kTag, "ADPF %.1fs (V2): %llu frames on %zu threads | target = pacing period avg %.1f ms (%s; %llu "
+        MLR_LOGI(kTag, "ADPF %.1fs (V2): %llu frames on %zu threads | target = 0.75 x pacing period avg %.1f ms (%s; %llu "
                  "updates), frame period avg %.1f ms | reported = %s; reported avg %.1f max %.1f ms | GPU per frame avg "
                  "%.1f ms, pacing waits avg %.1f ms | report errors %llu (last %d) | thermal headroom %s", secs,
                  static_cast<unsigned long long>(g_win.frames), g_tids.size(), g_win.target_sum / n,
@@ -696,11 +704,11 @@ void on_present(int64_t now_ns, uint64_t gpu_busy_total_ns, int64_t paced_period
     } else {
         // The pacing period: the runtime's frame rate limit when one paces the frames (the caller passes it), else
         // the measured present period. GPU-bound, the latter is the GPU's frame time, and the CPU threads only have
-        // to finish within it; CPU-bound, the busiest thread runs for about the whole period and the report sits at
-        // the target, so ADPF adds no boost beyond what the governor's own load tracking gives.
+        // to finish within it. CPU-bound, the busiest thread runs for about the whole period, a third over the target
+        // (0.75 x the period since 0.3.72), and ADPF raises the clocks.
         actual = std::max<int64_t>(cpu.max_ns, kMinActualNs);
-        target = std::clamp<int64_t>(paced_period_ns > 0 ? paced_period_ns : std::llround(g_period_ema), kMinTargetNs,
-                                     kMaxTargetNs);
+        const double period = paced_period_ns > 0 ? static_cast<double>(paced_period_ns) : g_period_ema;
+        target = std::clamp<int64_t>(std::llround(period * kV2TargetScale), kMinTargetNs, kMaxTargetNs);
     }
     if (!g_session) {
         if (now_ns < g_retry_ns) return;
