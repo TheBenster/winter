@@ -38,6 +38,13 @@ void set_big_core_affinity(bool enabled);
 // processorCount / activeProcessorCount through darwin_reported_cpu_count(). Values above 256 are clamped.
 void set_reported_cpu_count(int count);
 
+// 0.3.71 - DEFAULT (true). Each engine worker thread binds itself when it sets its name. Covered: Unity Job.Worker,
+// Background Job, Loading.* and asset threads, and Wwise AK::*. They go to the usable cores below a small fastest
+// class (8 Elite: 0-5; with three or more classes, the middle ones). The main and render threads keep the fastest
+// cores. false = old path: every thread may run on every usable core. See darwin_threads.cpp, the "Engine worker
+// cores" lines.
+void set_engine_worker_cores(bool enabled);
+
 // D2 - EXPERIMENT (default false). sched_yield is staged per thread: the first calls of a run of consecutive calls
 // from one call site pause ~300 ns in user space (no system call), the next ones call sched_yield, and from the 65th
 // call on each one sleeps 50 us. false = every call is a plain sched_yield (counted in both modes; the "Darwin yield"

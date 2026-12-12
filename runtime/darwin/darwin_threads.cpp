@@ -1106,13 +1106,90 @@ extern "C" int darwin_pthread_create(
     return linux_errno_to_darwin(rc);
 }
 
+// --- Engine worker threads off the fastest cores (0.3.71, The Long Dark / Unity) -------------------------------------
+// Log machlator_20261212_235517 (Odin 3, Snapdragon 8 Elite: cores 0-5 3.53 GHz, 6-7 4.32 GHz). The system runs WALT
+// with sched_boost = 1 ("full throttle"), which puts every busy task on the fastest cluster. The Unity game's main
+// thread, its render thread (UnityGfxDeviceW) and all seven Job.Worker threads ran 91-99 % of the time on cores 6-7.
+// Each waited 144-238 ms per second for a core (the main thread was preempted 6054 times/s), while cores 0-5 sat idle.
+// A thread may change its own affinity without any permission, so each engine worker thread moves itself when it
+// sets its name. It goes to the cores below the fastest class. The frame's two serial threads (main, render) keep the
+// fastest cores, and the parallel work gets six cores of its own. The mask starts from the bulk compile one: every
+// usable core but a small fastest class (8 Elite 0-5). With at least three middle cores it narrows to the middle
+// classes (8s Gen 4 / 8 Gen 3: 2-6, not the slow 0-1). Where that changes nothing (4 + 4 phones), the thread is
+// left alone.
+namespace {
+std::atomic<bool> g_worker_cores{true};
+std::atomic<uint32_t> g_worker_binds{0}, g_worker_bind_failed{0};
+
+// Names (as set, at most 15 characters) of the engines' worker threads: Unity's job system, its loading and asset
+// threads, and Wwise's audio threads.
+constexpr const char* kEngineWorkerPrefixes[] = {"Job.Worker", "Background Job", "Loading.", "AssetGarbageCol",
+                                                 "BatchDeleteObje", "AK::"};
+
+bool is_engine_worker_name(const char* n) {
+    for (const char* p : kEngineWorkerPrefixes) {
+        if (std::strncmp(n, p, std::strlen(p)) == 0) return true;
+    }
+    return false;
+}
+
+void worker_mask(cpu_set_t* out) {
+    bulk_mask(out);
+    cpu_set_t mid;
+    CPU_AND(&mid, out, &cpu_layout().mid);
+    if (CPU_COUNT(&mid) >= 3) *out = mid;
+}
+
+void bind_self_as_engine_worker(const char* name) {
+    cpu_set_t base, want;
+    base_mask(&base);
+    worker_mask(&want);
+    if (CPU_EQUAL(&base, &want) || CPU_COUNT(&want) == 0) {
+        static std::atomic<bool> s_logged{false};
+        if (!s_logged.exchange(true, std::memory_order_relaxed)) {
+            MLR_LOGI("MLR_THR", "Engine worker cores: nothing to separate on this CPU (classes %s); '%s' and the "
+                     "other workers stay on every usable core (logged once)", cpu_layout().classes, name);
+        }
+        return;
+    }
+    const int rc = sched_setaffinity(0, sizeof(want), &want);
+    const int err = rc != 0 ? errno : 0;
+    const uint32_t n = rc == 0 ? g_worker_binds.fetch_add(1, std::memory_order_relaxed)
+                               : g_worker_bind_failed.fetch_add(1, std::memory_order_relaxed);
+    if (n < 8) {
+        char txt[64];
+        cpu_set_text(want, txt, sizeof(txt));
+        if (rc == 0) {
+            MLR_LOGI("MLR_THR", "Engine worker cores: '%s' (tid %d) on cores %s, the fastest class left to the main "
+                     "and render threads (classes %s; first 8 logged)", name, static_cast<int>(gettid()), txt,
+                     cpu_layout().classes);
+        } else {
+            MLR_LOGW("MLR_THR", "Engine worker cores: '%s' (tid %d): sched_setaffinity(cores %s) failed: errno %d %s; "
+                     "unbound (first 8 logged)", name, static_cast<int>(gettid()), txt, err, std::strerror(err));
+        }
+    }
+}
+}  // namespace
+
+void set_engine_worker_cores(bool enabled) {
+    g_worker_cores.store(enabled, std::memory_order_relaxed);
+    MLR_LOGI("MLR_THR", "Thread policy: engine worker threads %s", enabled ? "below the fastest core class (0.3.71)"
+                                                                           : "on every usable core (old path)");
+}
+
 // Darwin pthread_setname_np takes ONLY 1 argument (const char*), unlike Linux (2 args)!
 extern "C" int darwin_pthread_setname_np(const char* name) {
     if (!name) return 0;
     char truncated[16];
     std::strncpy(truncated, name, 15);
     truncated[15] = '\0';
-    return linux_errno_to_darwin(pthread_setname_np(pthread_self(), truncated));
+    const int rc = pthread_setname_np(pthread_self(), truncated);
+    // Darwin names only the calling thread. An engine worker names itself as it starts, so the affinity it sets is
+    // its own.
+    if (g_worker_cores.load(std::memory_order_relaxed) && is_engine_worker_name(truncated)) {
+        bind_self_as_engine_worker(truncated);
+    }
+    return linux_errno_to_darwin(rc);
 }
 
 // --- QoS classes -> Linux nice ---------------------------------------------------------------------------------
