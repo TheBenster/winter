@@ -95,8 +95,8 @@ constexpr int64_t kLookNs = 500'000, kGraceMaxNs = 6'000'000;
 constexpr int kMinSlots = 1, kMaxSlots = 6;
 constexpr int64_t kSlotMarginNs = 500'000;
 constexpr double kLeadStartNs = 9e6;
-constexpr int kStartSlots = 3;
-int g_slots = kStartSlots;
+constexpr double kStartSlotNs = 25e6;  // 3 refreshes at 120 Hz, 2 at 60 Hz (rounded)
+int g_slots = 3;
 int64_t g_slot_tick = 0;  // the last frame's tick
 double g_lead_ns = kLeadStartNs;  // present call to the earliest refresh that can show it; learned (note_shown)
 uint32_t g_shorten_after = 600;   // presents to look at before m goes down; doubled each time that was wrong
@@ -291,14 +291,14 @@ int64_t slot_for(int64_t tick, int64_t call) {
     g_st.need_max = std::max(g_st.need_max, took);
     ++g_st.need_n;
     if (!on(kLock) || !g_grid.valid() || !g_locked.load(std::memory_order_relaxed)) return 0;
+    const double p = g_grid.period;
     if (tick - g_slot_tick > 500'000'000LL) {  // loading, pause: what it needed there says nothing about the game
-        g_slots = kStartSlots;
+        g_slots = std::clamp(static_cast<int>(std::lround(kStartSlotNs / p)), kMinSlots, kMaxSlots);
         g_shorten_after = 600;
         g_shortened = false;
         g_need_n = g_need_shorter = g_need_recent = 0;
     }
     g_slot_tick = tick;
-    const double p = g_grid.period;
     const int need = static_cast<int>(std::ceil((took + g_lead_ns + static_cast<double>(kSlotMarginNs)) / p));
     const bool more = need > g_slots;
     g_need_recent = (g_need_recent << 1) | (more ? 1u : 0u);
