@@ -1644,11 +1644,14 @@ void av_source_forget(void* node) {
     std::vector<AVBlockLiteral*> blocks;
     {
         std::lock_guard lock(st.mtx);
-        auto end = std::remove_if(st.sources.begin(), st.sources.end(), [&](const AVSourceEntry& e) { return e.node == node; });
-        for (auto it = end; it != st.sources.end(); ++it) {
-            if (it->block) blocks.push_back(it->block);
+        // The blocks are taken before remove_if: what it leaves behind its end are copies of the entries it kept, not the
+        // ones it removed (until 0.3.99 the block of a newer node was freed here under the running callback).
+        for (const auto& e : st.sources) {
+            if (e.node == node && e.block) blocks.push_back(e.block);
         }
-        st.sources.erase(end, st.sources.end());
+        st.sources.erase(std::remove_if(st.sources.begin(), st.sources.end(),
+                                        [&](const AVSourceEntry& e) { return e.node == node; }),
+                         st.sources.end());
     }
     for (AVBlockLiteral* b : blocks) darwin_Block_release(b);
 }
