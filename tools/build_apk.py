@@ -31,6 +31,12 @@ WORK = ROOT / "work" / "apk_build"
 OUT_APK = ROOT / "work" / "Machlator.apk"
 # The same build under a benchmark app's package name (--ludashi), installable next to the main one.
 OUT_APK_LUDASHI = ROOT / "work" / "Machlator-ludashi.apk"
+# "Winter" (--winter): the launcher for The Long Dark alone. Same classes and libraries; its own manifest, resources and
+# assets (android-app/src/winter/), without LSFG (GPL-3.0) and the Steam host, which it does not use.
+WINTER_DIR = APP_DIR / "src" / "winter"
+WINTER_PACKAGE = "com.winter.tld"
+WINTER_LEFT_OUT = {"libmlr_lsfg.so", "libmlr_steamhost.so"}
+OUT_APK_WINTER = ROOT / "work" / "Winter.apk"
 # Object files and dependency lists survive between builds (WORK is wiped every time): only translation units whose
 # source, headers or flags changed are compiled again.
 OBJ_CACHE = ROOT / "work" / "obj_cache"
@@ -280,7 +286,8 @@ JAVA_RESOURCES: dict[str, bytes] = {}
 
 
 def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_package: str, version_code: int,
-                version_name: str, native_libs: list[Path], keystore: Path) -> None:
+                version_name: str, native_libs: list[Path], keystore: Path, base_manifest: Path = MANIFEST,
+                res_zip: Path | None = None, assets: Path | None = None) -> None:
     """aapt2 link + dex + native libraries + zipalign + sign for one variant of the APK.
 
     A variant under another package name (the "ludashi" build) is the same code: aapt2 --rename-manifest-package
@@ -289,25 +296,26 @@ def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_p
     gets "<package>.logs" and "<package>.saves" (LogFileProvider and SavesDocumentsProvider build the same strings
     from Context.packageName).
     """
-    manifest = MANIFEST
+    manifest = base_manifest
     extra: list[str] = []
     if package != base_package:
-        text = MANIFEST.read_text(encoding="utf-8")
+        text = base_manifest.read_text(encoding="utf-8")
         all_auth = re.findall(r'android:authorities="[^"]*"', text)
         text, n = re.subn(r'android:authorities="' + re.escape(base_package) + r'\.(logs|saves)"',
                           lambda m: f'android:authorities="{package}.{m.group(1)}"', text)
         if n != 2 or len(all_auth) != 2:
-            raise SystemExit(f"expected the .logs and .saves android:authorities in {MANIFEST}, found {all_auth}")
+            raise SystemExit(f"expected the .logs and .saves android:authorities in {base_manifest}, found {all_auth}")
         if label:
             text, n = re.subn(r'(<application\b[^>]*?android:label=")[^"]*(")', rf"\g<1>{label}\g<2>", text, count=1,
                               flags=re.S)
             if n != 1:
                 raise SystemExit(f"android:label of <application> not found in {MANIFEST}")
-        text, n_icon = re.subn(r'android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher_ld"', text)
-        text, n_round = re.subn(r'android:roundIcon="@mipmap/ic_launcher_round"',
-                                'android:roundIcon="@mipmap/ic_launcher_ld_round"', text)
-        if n_icon != 1 or n_round != 1:
-            raise SystemExit(f"expected android:icon and android:roundIcon in {MANIFEST}")
+        if base_manifest == MANIFEST:
+            text, n_icon = re.subn(r'android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher_ld"', text)
+            text, n_round = re.subn(r'android:roundIcon="@mipmap/ic_launcher_round"',
+                                    'android:roundIcon="@mipmap/ic_launcher_ld_round"', text)
+            if n_icon != 1 or n_round != 1:
+                raise SystemExit(f"expected android:icon and android:roundIcon in {MANIFEST}")
         manifest = WORK / f"AndroidManifest.{tag}.xml"
         manifest.write_text(text, encoding="utf-8")
         extra = ["--rename-manifest-package", package]
@@ -331,10 +339,10 @@ def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_p
         "--replace-version",
         # Launcher icon (res/) and the licence texts (assets/licenses/).
         "-R",
-        str(WORK / "res.zip"),
+        str(res_zip or WORK / "res.zip"),
         "--auto-add-overlay",
         "-A",
-        str(WORK / "assets"),
+        str(assets or WORK / "assets"),
         *extra,
         "-o",
         str(unaligned_apk),
@@ -345,7 +353,8 @@ def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_p
         for name, data in sorted(JAVA_RESOURCES.items()):
             zf.writestr(name, data)
         for lib in native_libs:
-            zf.write(lib, f"lib/arm64-v8a/{lib.name}")
+            if base_manifest != WINTER_DIR / "AndroidManifest.xml" or lib.name not in WINTER_LEFT_OUT:
+                zf.write(lib, f"lib/arm64-v8a/{lib.name}")
     run([ZIPALIGN, "-f", "4", str(unaligned_apk), str(aligned_apk)])
     run([
         APKSIGNER,
@@ -393,7 +402,8 @@ def install_variants(variants: list[tuple[str, str, str | None, Path]], base_pac
     target = ("ludashi" if "ludashi" in tags else "main") if launch == "auto" else launch
     if target in tags:
         # The activity class keeps its original package under a renamed application id.
-        run([ADB, "-s", serial, "shell", "am", "start", "-n", f"{tags[target]}/{base_package}.LibraryActivity"])
+        screen = "WinterActivity" if target == "winter" else "LibraryActivity"
+        run([ADB, "-s", serial, "shell", "am", "start", "-n", f"{tags[target]}/{base_package}.{screen}"])
 
 
 def main() -> int:
@@ -407,13 +417,15 @@ def main() -> int:
                         help="Answer 'y' to sdkmanager's Android SDK licence questions (only if you accept them)")
     parser.add_argument("--install", action="store_true",
                         help="Install the built APK(s) via adb when a phone is connected, then start the launcher")
-    parser.add_argument("--launch", choices=["auto", "main", "ludashi", "none"], default="auto",
+    parser.add_argument("--launch", choices=["auto", "main", "ludashi", "winter", "none"], default="auto",
                         help="Which variant --install starts afterwards (auto: ludashi when built, else main)")
     parser.add_argument("--ludashi", action="store_true",
                         help="Also build the same APK under a benchmark app's package name (see --ludashi-package): "
                              "some vendor firmwares give full performance to known benchmark packages")
     parser.add_argument("--ludashi-package", default="com.ludashi.benchmark",
                         help="Package name of the second variant (default: com.ludashi.benchmark)")
+    parser.add_argument("--winter", action="store_true",
+                        help=f"Also build the launcher for The Long Dark alone, \"Winter\" ({WINTER_PACKAGE})")
     parser.add_argument("--clean", action="store_true", help="Drop the object cache: recompile every source")
     parser.add_argument("--core-only", action="store_true",
                         help="Check that the core builds without any game profile: compile and link the sources of "
@@ -555,7 +567,7 @@ def main() -> int:
 
     # 2. Compile Kotlin sources into one jar (a jar, not loose .class files: their paths would overflow the Windows
     # command line of the d8 wrapper).
-    kt_sources = sorted((APP_DIR / "src" / "main" / "kotlin").rglob("*.kt"))
+    kt_sources = sorted([*(APP_DIR / "src" / "main" / "kotlin").rglob("*.kt"), *(WINTER_DIR / "kotlin").rglob("*.kt")])
     classes_jar = WORK / "classes.jar"
     # EXPERIMENTAL (branch experimental/steam): the Steam client's Java libraries (tools/steam_libs.py: pinned
     # versions, each file checked against its SHA-256). The class path goes through an argument file, because the
@@ -668,6 +680,14 @@ def main() -> int:
         variants.append(("ludashi", args.ludashi_package, "Machlator LD", OUT_APK_LUDASHI))
     for tag, package, label, out_apk in variants:
         package_apk(tag, package, label, out_apk, base_package, version_code, version_name, native_libs, keystore)
+    if args.winter:
+        run([AAPT2, "compile", "--dir", str(WINTER_DIR / "res"), "-o", str(WORK / "res.winter.zip")])
+        assets = WORK / "assets.winter"
+        shutil.copytree(WORK / "assets" / "licenses", assets / "licenses", ignore=shutil.ignore_patterns("GPL-3.0.txt"))
+        shutil.copytree(WINTER_DIR / "assets", assets, dirs_exist_ok=True)
+        variants.append(("winter", WINTER_PACKAGE, None, OUT_APK_WINTER))
+        package_apk("winter", WINTER_PACKAGE, None, OUT_APK_WINTER, base_package, version_code, version_name, native_libs,
+                    keystore, WINTER_DIR / "AndroidManifest.xml", WORK / "res.winter.zip", assets)
     store_version(version_code, version_name)
     print()
     for tag, package, _label, out_apk in variants:
