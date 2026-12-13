@@ -54,6 +54,11 @@ object Winter {
     private fun ours(b: MacBundle) = b.bundleId.startsWith("com.Hinterland.", ignoreCase = true)
     private fun story(b: MacBundle) = b.appDir.path.contains("/tld_dlc/", ignoreCase = true)
 
+    /** Where [b] came from: a Unity game of Steam has its library as a plug-in (PlugIns/steam_api.bundle). */
+    fun store(b: MacBundle): String = b.store.ifEmpty {
+        if (MacBundles.child(MacBundles.child(MacBundles.child(b.appDir, "Contents"), "PlugIns"), "steam_api.bundle") != null) "Steam" else ""
+    }
+
     /** The Long Dark in [folder] (or in a folder inside it); null when it is not there. */
     fun find(folder: File): Found? {
         val main = MacBundles.scan(folder).filter { ours(it) && !story(it) }.minByOrNull { it.appDir.path.length } ?: return null

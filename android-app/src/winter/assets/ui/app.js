@@ -75,6 +75,7 @@ function route() {
   if (own && !S.game) return go('first');
   if (own && !ok) return go('wrong');
   if (at === 'wrong' && !S.game) return go('first');
+  if (at === 'first' && S.game && !ok) return go('wrong');
   if (ok && (at === 'first' || at === 'wrong')) return go('files');
   if (signing && a === 'SIGNED_IN') return go('pick');
   if (signing && a === 'NEED_CODE' && at !== 'code') return go('code');

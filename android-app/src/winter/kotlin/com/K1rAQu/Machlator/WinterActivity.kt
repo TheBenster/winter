@@ -242,11 +242,12 @@ class WinterActivity : Activity() {
             put("away", shortPath(away))
             put("game", if (f == null || g == null) JSONObject.NULL else JSONObject().apply {
                 val okVer = f.main.version == Winter.VERSION
-                val okStore = f.main.store.equals("Steam", true)
+                val store = Winter.store(f.main)
+                val okStore = store.equals("Steam", true)
                 val arm = f.main.arch.hasArm64
                 put("path", shortPath(f.main.appDir.parent ?: ""))
                 put("ver", f.main.version)
-                put("store", f.main.store)
+                put("store", store)
                 put("arch", arm)
                 put("okVer", okVer)
                 put("okStore", okStore)
