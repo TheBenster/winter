@@ -1347,7 +1347,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun applyHudMode() {
         // The warm-up run shows the log: its card is wide and stays at the top left.
         if (psoWarmupOnly) hud.apply(hudMode, GameHud.POS_TOP_LEFT, 100, 100)
-        else hud.apply(hudMode, live.hudPos, live.hudOpacity, live.hudScale, live.hudPipelines)
+        // The Long Dark's own menus have their headings at the top left.
+        else hud.apply(hudMode, if (winter) GameHud.POS_TOP_RIGHT else live.hudPos, live.hudOpacity, live.hudScale, live.hudPipelines)
     }
 
     private lateinit var gyroAim: GyroAim

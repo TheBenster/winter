@@ -22,6 +22,9 @@ open class HudLook {
     /** Left, top, right, bottom, dp. */
     open val padding = floatArrayOf(11f, 6f, 11f, 7f)
 
+    /** The rows stand at the card's right edge. */
+    open val atRight = false
+
     open fun face(bold: Boolean): Typeface = if (bold) Ui.MEDIUM else Ui.REGULAR
 
     open fun card(density: Float): Drawable = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), Ui.alpha(Ui.LINE, 0xCC), density, 12f * density)
@@ -86,9 +89,12 @@ class GameHud(private val ctx: Context, private val look: HudLook = HudLook()) {
 
     val root: LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
+        gravity = if (look.atRight) Gravity.END else Gravity.START
         background = look.card(density)
         look.padding.let { (l, t, r, b) -> setPadding(dp(l), dp(t), dp(r), dp(b)) }
-        for (v in listOf(fps, message, warning, load, temps, pipe, pipe2, fsr4, net) + log) addView(v)
+        // Each row as wide as its words: a row stretched to the card is not measured again when its text grows.
+        for (v in listOf(fps, message, warning, load, temps, pipe, pipe2, fsr4, net)) addView(v, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        for (v in log) addView(v)
     }
 
     private var mode = LiveSettings.HUD_FPS
