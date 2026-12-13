@@ -1160,7 +1160,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // gamepad, keyboard and mouse, or the player's own; ControlProfiles). Its gear opens the settings panel.
         controls = ControlStore.load(this)
         controlsView = ControlsView(this)
-        if (winter) controlsView.plain()
+        if (winter) controlsView.plain(WinterPainter(this))
         controlsView.toGame = { x, y ->
             // The picture is the surface view (centred, its aspect kept): the touch as a fraction of it.
             val w = surfaceView.width.coerceAtLeast(1)

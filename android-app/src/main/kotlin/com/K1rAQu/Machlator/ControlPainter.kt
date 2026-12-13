@@ -24,8 +24,9 @@ import kotlin.math.sin
  * halo; a latched button (tap on / tap off) keeps a tinted body and an accent rim. Small marks tell the kinds apart
  * without words: a dot for a latch, chevrons for turbo, crosshair ticks for a button that aims, dots for a macro.
  * Service buttons (gear, keyboard, hide, next layout) are bare icons until they are touched.
+ * Open: "Winter" paints its own (WinterPainter).
  */
-class ControlPainter {
+open class ControlPainter {
     /** Pixels in a layout unit. */
     var unit = 1f
     /** The editor: areas (touchpads, floating-stick zones) are outlined and named, nothing is hidden. */
@@ -60,7 +61,7 @@ class ControlPainter {
     private fun hairline(): Float = max(0.34f * unit, 1.5f)
 
     /** Draws one control. [active]: ControlsEngine.active; [radius]: ControlsEngine.stickRadius for a stick. */
-    fun draw(canvas: Canvas, it: ControlsEngine.Item, active: Boolean, radius: Float) {
+    open fun draw(canvas: Canvas, it: ControlsEngine.Item, active: Boolean, radius: Float) {
         am = (it.el.alpha / 100f).let { a -> if (editing) max(a, 0.45f) else a }
         when {
             it.isTouchpad -> drawTouchpad(canvas, it)

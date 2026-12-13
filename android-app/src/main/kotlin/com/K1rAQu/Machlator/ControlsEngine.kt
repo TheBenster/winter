@@ -265,6 +265,7 @@ class ControlsEngine(private val sink: ControlSink) {
         it.hh = it.el.hh * unit
         it.cx = it.el.ax * width + it.el.dx * unit
         it.cy = it.el.ay * height + it.el.dy * unit
+        if (plain && it.el.bind == ControlElement.Bind.HIDE_CONTROLS) it.cx = width / 2f
         clampInside(it)
         if (it.pointer < 0) {
             it.ox = it.cx
@@ -294,12 +295,12 @@ class ControlsEngine(private val sink: ControlSink) {
     fun stickRadius(it: Item): Float =
         if (it.isFloating) min(min(it.hw, it.hh), FLOAT_RADIUS_UNITS * unit) else min(it.hw, it.hh)
 
-    /** Off: there is no in-game panel for the gear to open. */
-    var gear = true
+    /** No gear and no keyboard button (there is no in-game panel): the eye that hides the controls takes the middle. */
+    var plain = false
 
     /** Whether a control is on screen now. */
     fun shown(it: Item): Boolean {
-        if (!gear && it.el.bind == ControlElement.Bind.SETTINGS) return false
+        if (plain && it.el.isFixed) return false
         if (it.el.isFixed) return true
         if (!enabled) return false
         if (it.isService) return true

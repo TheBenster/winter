@@ -47,7 +47,7 @@ class ControlsView(ctx: Context) : View(ctx), ControlSink {
     }
 
     val engine = ControlsEngine(this)
-    private val painter = ControlPainter()
+    private var painter = ControlPainter()
 
     var profile: ControlProfile? = null
         set(v) {
@@ -79,10 +79,12 @@ class ControlsView(ctx: Context) : View(ctx), ControlSink {
             wake()
         }
 
-    /** "Winter": no in-game panel, so no gear; the gyroscope works only while aiming. */
-    fun plain() {
-        engine.gear = false
+    /** "Winter": the controls and the eye that hides them, in [look]; the gyroscope works only while aiming. */
+    fun plain(look: ControlPainter) {
+        painter = look
+        engine.plain = true
         engine.gyroWhileAiming = true
+        applyLayout()
     }
 
     /** The gear was tapped: GameActivity opens the settings panel. */
