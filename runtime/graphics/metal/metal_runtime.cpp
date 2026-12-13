@@ -675,6 +675,8 @@ void set_game_fg(uint32_t engine) {
 
 
 PipelineWarmupResult warm_up_pipelines() { return warm_up_pipelines_impl(); }
+void stop_warmup(bool cancel) { g_warmup_stop.store(cancel ? 2 : 1); }
+bool warmup_cancelled() { return g_warmup_stop.load() == 2; }
 
 void start_shader_pretranslation(std::vector<std::string> files) {
     if (files.empty()) return;

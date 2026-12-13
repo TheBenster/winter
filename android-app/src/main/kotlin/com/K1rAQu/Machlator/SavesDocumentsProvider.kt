@@ -57,6 +57,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
     }
 
     private lateinit var appCtx: Context
+    private val title get() = if (Winter.on(appCtx)) tr("Winter", "Зима") else "Machlator"
     private val gamesDir get() = File(appCtx.filesDir, "games")
 
     override fun onCreate(): Boolean {
@@ -75,7 +76,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
             .add(Root.COLUMN_ROOT_ID, SavesTree.ROOT_ID)
             .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_LOCAL_ONLY)
             .add(Root.COLUMN_ICON, appCtx.applicationInfo.icon)
-            .add(Root.COLUMN_TITLE, "Machlator")
+            .add(Root.COLUMN_TITLE, title)
             .add(Root.COLUMN_DOCUMENT_ID, SavesTree.ROOT_ID)
             .add(Root.COLUMN_AVAILABLE_BYTES, free)
             .add(Root.COLUMN_CAPACITY_BYTES, total)
@@ -101,7 +102,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
     private fun addRoot(c: MatrixCursor) {
         c.newRow()
             .add(Document.COLUMN_DOCUMENT_ID, SavesTree.ROOT_ID)
-            .add(Document.COLUMN_DISPLAY_NAME, "Machlator")
+            .add(Document.COLUMN_DISPLAY_NAME, title)
             .add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
             .add(Document.COLUMN_FLAGS, 0)
             .add(Document.COLUMN_SIZE, null)

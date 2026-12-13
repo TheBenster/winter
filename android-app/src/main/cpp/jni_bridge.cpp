@@ -933,6 +933,12 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetStartupProgress(JNIEnv* env, jcl
     env->SetIntArrayRegion(out, 0, env->GetArrayLength(out) >= 4 ? 4 : 3, vals);
 }
 
+// Ends a PSO warm-up that runs (gfx::metal::stop_warmup).
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeStopWarmup(JNIEnv* /*env*/, jclass /*clazz*/, jboolean cancel) {
+    machlator::gfx::metal::stop_warmup(cancel == JNI_TRUE);
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeLogLine(JNIEnv* env, jclass /*clazz*/, jstring text) {
     MLR_LOGI("MLR_UI", "%s", jstring_to_std(env, text).c_str());

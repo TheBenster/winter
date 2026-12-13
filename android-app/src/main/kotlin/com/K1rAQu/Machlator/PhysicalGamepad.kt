@@ -36,6 +36,8 @@ class PhysicalGamepad(
         private const val BTN_OPTIONS = 13
         private const val HAT_MASK = (1 shl BTN_UP) or (1 shl BTN_DOWN) or (1 shl BTN_LEFT) or (1 shl BTN_RIGHT)
         private const val DEAD_ZONE = 0.12f
+        /** Turning slower than this (rad/s) is a hand that holds still. */
+        private const val GYRO_STILL = 0.03f
 
         private fun hasPadSources(d: InputDevice): Boolean {
             val s = d.sources
@@ -195,8 +197,28 @@ class PhysicalGamepad(
         return true
     }
 
+    private var gyroX = 0f
+    private var gyroY = 0f
+
+    /**
+     * Aiming by turning the console ([GyroAim], rad/s as the player sees them): added to the right stick. A game ignores
+     * a stick near its centre, so even a slow turn starts above that.
+     */
+    fun gyro(yawRight: Float, pitchUp: Float, live: LiveSettings) {
+        val k = live.gyroSens / 100f / ControlsEngine.GYRO_FULL_RATE
+        val x = yawRight * k * (if (live.gyroInvertX) -1f else 1f)
+        val y = pitchUp * k * (if (live.gyroInvertY) -1f else 1f)
+        val len = hypot(x, y)
+        val m = if (hypot(yawRight, pitchUp) < GYRO_STILL) 0f else (ControlsEngine.SWIPE_MIN_OUT + (1f - ControlsEngine.SWIPE_MIN_OUT) * len.coerceAtMost(1f)) / len
+        gyroX = x * m
+        gyroY = y * m
+        send()
+    }
+
     /** Neutral state to the game (controller disconnected, activity paused). */
     fun reset() {
+        gyroX = 0f
+        gyroY = 0f
         keyMask = 0
         hatMask = 0
         keyLt = false
@@ -210,6 +232,8 @@ class PhysicalGamepad(
         val l = if (keyLt) 1f else lt
         val r = if (keyRt) 1f else rt
         val a = sentAxes
+        val rx = (this.rx + gyroX).coerceIn(-1f, 1f)
+        val ry = (this.ry + gyroY).coerceIn(-1f, 1f)
         if (mask == sentMask && a[0] == lx && a[1] == ly && a[2] == rx && a[3] == ry && a[4] == l && a[5] == r) return
         sentMask = mask
         a[0] = lx; a[1] = ly; a[2] = rx; a[3] = ry; a[4] = l; a[5] = r

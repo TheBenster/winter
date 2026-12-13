@@ -277,6 +277,10 @@ struct PipelineWarmupResult {
 // Call after register_metal_framework() and before the game creates its first pipeline. Blocks; progress is
 // logged ("PSO warm-up: ...") every 1.5 s.
 PipelineWarmupResult warm_up_pipelines();
+// The player does not wait for a warm-up that runs: it ends after the pipelines under way, what is built is kept.
+// cancel: the game must not start either (warmup_cancelled()). Any thread.
+void stop_warmup(bool cancel);
+bool warmup_cancelled();
 
 // Ahead-of-time shader translation (0.1.292): one background thread (mlr-pretrans, nice 19) translates every function
 // of the given metallib container files (the game's shader caches, read only) into the SPIR-V disk cache, so a shader

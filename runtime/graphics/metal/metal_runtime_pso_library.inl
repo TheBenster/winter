@@ -1646,6 +1646,10 @@ bool parse_warm_state(const std::string& line, WarmState& s) {
 // it warms up, one at a time with long rests when hot. Until 2026-12-08: up to 6 unbound threads at full speed from
 // start to end (the CPU reached 105 C on a cold cache). The calling thread only waits: the workers' binding and nice
 // must not stay on it.
+//
+// The player's "skip" or "cancel" on the start screen (stop_warmup) ends it between two jobs: those not begun are left.
+std::atomic<int> g_warmup_stop{0};  // 0 = none, 1 = skip and start the game, 2 = cancel the start
+
 template <typename Fn>
 void parallel_for(size_t n, Fn&& fn) {
     if (n == 0) return;
@@ -1658,6 +1662,7 @@ void parallel_for(size_t n, Fn&& fn) {
         darwin::apply_bulk_compile_thread_policy(name, 5);
         for (size_t i = next.fetch_add(1); i < n; i = next.fetch_add(1)) {
             compile_gov::Slot slot;
+            if (g_warmup_stop.load(std::memory_order_relaxed)) break;
             fn(i);
         }
     };
@@ -1739,6 +1744,18 @@ PipelineWarmupResult warm_up_pipelines_impl() {
         MLR_LOGI(kTag, "PSO warm-up: %u pre-0.1.23 graphics states (no depth/MRT signature) skipped; the game "
                  "records them again", legacy_lines);
     }
+    // For the launcher's count of ready shaders: this driver's list of built pipelines, and how many of the recorded
+    // ones can never get into it.
+    auto note_list = [&](uint32_t never) {
+        if (warmed_path.empty()) return;
+        const std::string note = dir + "/last_warmed.txt";
+        if (FILE* f = std::fopen((note + ".tmp").c_str(), "w")) {
+            std::fprintf(f, "%s\n%u\n", warmed_path.c_str(), never);
+            std::fclose(f);
+            std::rename((note + ".tmp").c_str(), note.c_str());
+        }
+    };
+    note_list(legacy_lines);
     if (todo.empty()) {
         MLR_LOGI(kTag, "PSO warm-up: all %u recorded pipelines are already in the pipeline cache", res.recorded);
         return res;
@@ -1873,6 +1890,11 @@ PipelineWarmupResult warm_up_pipelines_impl() {
     res.failed = failed.load();
     res.skipped = skipped.load();
     res.seconds = elapsed_s();
+    if (const int stop = g_warmup_stop.load()) {
+        MLR_LOGI(kTag, "PSO warm-up: %s by the player", stop == 2 ? "cancelled" : "skipped");
+    } else {
+        note_list(legacy_lines + res.failed + res.skipped);
+    }
     MLR_LOGI(kTag, "PSO warm-up done: %u built, %u failed, %u skipped (shader missing) of %u in %.1f s", res.built,
              res.failed, res.skipped, res.pending, res.seconds);
     compile_gov::log_summary("the PSO warm-up");

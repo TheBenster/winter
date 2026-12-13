@@ -92,6 +92,11 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
     class Part(val depot: SteamSession.Depot, val appId: Int, val fallbackAppId: Int)
 
     companion object {
+    /** Depot id -> the file list (manifest) to take instead of the newest one: "Winter" downloads the version it knows. */
+    @Volatile var pins: Map<Int, Long> = emptyMap()
+    private fun pinned(d: SteamSession.Depot): SteamSession.Depot = pins[d.id]?.takeIf { it != d.manifestId }
+        ?.let { SteamSession.Depot(d.id, d.os, d.arch, d.bytes, d.language, it, d.dlcAppId, d.fromAppId) } ?: d
+
     private fun forMac(d: SteamSession.Depot): Boolean = d.os.split(',').filter { it.isNotEmpty() }.let { it.isEmpty() || "macos" in it }
     private fun common(d: SteamSession.Depot): Boolean = d.language.isEmpty() || d.language == "english"
 
@@ -102,8 +107,8 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
     /** The depots of an add-on that hold macOS files: its own, and those the game lists for it. */
     fun addOnDepots(game: SteamSession.Game, addOn: SteamSession.Game, language: String = ""): List<Part> {
         fun wanted(d: SteamSession.Depot) = d.manifestId != 0L && forMac(d) && (common(d) || d.language == language)
-        return addOn.depots.filter { wanted(it) && (it.fromAppId == 0 || it.fromAppId == addOn.appId) }.map { Part(it, addOn.appId, game.appId) } +
-            game.depots.filter { wanted(it) && it.dlcAppId == addOn.appId }.map { Part(it, game.appId, addOn.appId) }
+        return addOn.depots.filter { wanted(it) && (it.fromAppId == 0 || it.fromAppId == addOn.appId) }.map { Part(pinned(it), addOn.appId, game.appId) } +
+            game.depots.filter { wanted(it) && it.dlcAppId == addOn.appId }.map { Part(pinned(it), game.appId, addOn.appId) }
     }
 
     /** What an add-on adds to the download, in bytes; 0 when it has no files of its own for macOS (it is part of the game). */
@@ -121,7 +126,7 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
                 d.dlcAppId != 0 -> { if (d.dlcAppId !in chosen) skipped += "${d.id}: add-on ${d.dlcAppId}" }  // a chosen one is added below
                 !common(d) && d.language != choice.language -> skipped += "${d.id}: language pack (${d.language})"
                 d.fromAppId != 0 && d.fromAppId != game.appId -> skipped += "${d.id}: shared from app ${d.fromAppId}"
-                else -> take += Part(d, game.appId, game.appId)
+                else -> take += Part(pinned(d), game.appId, game.appId)
             }
         }
         for (a in choice.addOns) take += addOnDepots(game, a, choice.language)

@@ -80,6 +80,8 @@ class LiveSettings {
      * or always; its speed in percent and the two directions turned round.
      */
     var gyroMode = 0
+    /** The game's controller rumble reaches the controller's motors or the phone's vibrator ([Rumble]). */
+    var rumble = true
     var gyroSens = 100
     var gyroInvertX = false
     var gyroInvertY = false
@@ -237,6 +239,7 @@ class LiveSettings {
         p.setProperty(K_PAD_SCALE, padScale.toString())
         p.setProperty(K_PAD_HAPTICS, padHaptics.toString())
         p.setProperty(K_GYRO_MODE, gyroMode.toString())
+        p.setProperty(K_RUMBLE, rumble.toString())
         p.setProperty(K_GYRO_SENS, gyroSens.toString())
         p.setProperty(K_GYRO_INVERT_X, gyroInvertX.toString())
         p.setProperty(K_GYRO_INVERT_Y, gyroInvertY.toString())
@@ -380,6 +383,7 @@ class LiveSettings {
         private const val K_PAD_SCALE = "pad_scale"
         private const val K_PAD_HAPTICS = "pad_haptics"
         private const val K_GYRO_MODE = "gyro_mode"
+        private const val K_RUMBLE = "rumble"
         private const val K_GYRO_SENS = "gyro_sens"
         private const val K_GYRO_INVERT_X = "gyro_invert_x"
         private const val K_GYRO_INVERT_Y = "gyro_invert_y"
@@ -524,6 +528,7 @@ class LiveSettings {
             s.padScale = int(K_PAD_SCALE, 100).coerceIn(PAD_SCALE_MIN, PAD_SCALE_MAX)
             s.padHaptics = int(K_PAD_HAPTICS, 1).coerceIn(0, 2)
             s.gyroMode = int(K_GYRO_MODE, 0).coerceIn(0, 2)
+            s.rumble = bool(K_RUMBLE, true)
             s.gyroSens = int(K_GYRO_SENS, 100).coerceIn(LOOK_SENS_MIN, LOOK_SENS_MAX)
             s.gyroInvertX = bool(K_GYRO_INVERT_X, false)
             s.gyroInvertY = bool(K_GYRO_INVERT_Y, false)

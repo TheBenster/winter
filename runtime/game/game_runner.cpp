@@ -1880,6 +1880,10 @@ bool warm_up_pso_library(const RunnerConfig& cfg) {
     install_crash_handlers(0);
     const gfx::metal::PipelineWarmupResult warm =
         (cfg.pso_warmup || cfg.pso_warmup_only) ? gfx::metal::warm_up_pipelines() : gfx::metal::PipelineWarmupResult{};
+    if (gfx::metal::warmup_cancelled()) {
+        MLR_LOGI(kTag, "The start was cancelled during the PSO warm-up. Game not started.");
+        return true;
+    }
     if (!cfg.pso_warmup_only) return false;
     MLR_LOGI(kTag, "PSO warm-up only: %u recorded, %u built now, %u failed, %u skipped (%.1f s). Game not started.",
              warm.recorded, warm.built, warm.failed, warm.skipped, warm.seconds);

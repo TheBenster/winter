@@ -327,7 +327,7 @@ object SteamStore {
                 changed()
             }
             // Which of the games run here is read from their files in the background (kept by file list).
-            checkProcessors(app)
+            if (!Winter.on(app)) checkProcessors(app)
         }
     }
 

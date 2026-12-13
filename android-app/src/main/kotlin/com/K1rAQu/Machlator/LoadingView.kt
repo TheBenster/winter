@@ -29,7 +29,7 @@ import android.widget.TextView
  *
  * [store]: the name of the store signed in to first ("Steam", "Epic Games"), "" = none.
  */
-class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store: String = "") : LinearLayout(ctx) {
+open class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store: String = "") : LinearLayout(ctx) {
     companion object {
         /** The stage line of a store's sign-in: "Steam sign-in". */
         fun signInTitle(store: String) = tr("$store sign-in", "Авторизация $store", "Авторизація $store")
@@ -263,7 +263,7 @@ class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store
      * [stage]: what MachlatorJni.nativeGetStartupProgress reports (1 warm-up shaders, 2 warm-up pipelines, 3 loading
      * the game, 4 the game starts, else starting); [done] of [total] for the stages that count; [secs] since start.
      */
-    fun set(stage: Int, done: Int, total: Int, secs: Long, heat: Int = 0) {
+    open fun set(stage: Int, done: Int, total: Int, secs: Long, heat: Int = 0) {
         val counted = (stage == 1 || stage == 2) && total > 0
         stageText.text = when (stage) {
             1 -> tr("Preparing shaders", "Подготовка шейдеров", "Підготовка шейдерів")
@@ -291,7 +291,7 @@ class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store
     }
 
     /** The launcher's picture of a start that has just been asked for: the stage line and the empty bar, nothing moving. */
-    fun starting() {
+    open fun starting() {
         set(0, 0, 0, 0)
         still = true
     }

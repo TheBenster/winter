@@ -456,6 +456,9 @@ object MachlatorJni {
     // 3 loading the game, 4 the game starts), out[1] = done, out[2] = total.
     external fun nativeGetStartupProgress(out: IntArray)
 
+    /** Ends a warm-up that runs, keeping what is built: [cancel] false = the game starts now, true = it does not start. */
+    external fun nativeStopWarmup(cancel: Boolean)
+
     // The game's config variables (GameGraphics). type: 1 bool, 2 int, 3 float; mode: 0 = the value itself,
     // 1 = the game's own value multiplied by `value`. Set / Get return false while the variable is not available.
     /** One line into the runtime's log file (results of on-screen measurements). */

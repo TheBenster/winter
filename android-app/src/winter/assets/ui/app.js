@@ -56,6 +56,11 @@ function back() {
   if (at === 'sign' || at === 'code') act('signstop');
   go(HOME[at] || base());
 }
+/** The system's Back: a window over the screen or the keyboard goes first. */
+function goBack() {
+  const t = document.activeElement;
+  if (t && t.dataset.in) t.blur(); else if (modal) keyActs.B(); else back();
+}
 function steam() {
   if (S.job || S.prep) return go('load');
   if (S.steam.auth === 'SIGNED_IN') { act('library'); return go('pick'); }
@@ -166,7 +171,7 @@ ${bad ? '' : `<p class="soft dot" style="margin-top: 34px"><span>${esc(s.auth ==
     if (!s.sets.length) return [BG.set, page(T.item.files, 'Steam', `${H(s.loading ? T.reading : s.error ? esc(s.error) : T.notowned, !s.loading && s.error)}
 ${s.loading ? '' : `<div class="btns" style="margin-top: 40px">${btn('refresh', 'hot', T.refresh, () => act('library', true))}</div>`}`, out)];
     if (!want) { want = {}; for (const x of s.sets) want[x.id] = x.on; }
-    const total = s.sets.reduce((a, x) => a + (want[x.id] ? x.bytes : 0), 0), room = s.free > total;
+    const total = s.sets.reduce((a, x) => a + (want[x.id] ? x.bytes : 0), 0), room = s.there || s.free > total;
     const rows = s.sets.map((x, i) => {
       const t = T.sets[x.id] || [x.name, T.addon];
       return `<button type="button" class="set" role="checkbox" aria-checked="${!!want[x.id]}" ${K('s' + x.id, () => { if (i) { want[x.id] = !want[x.id]; draw(); } })}>${SMEAR}<span class="box ${want[x.id] ? 'yes' : ''}">${TICK}</span><span class="two"><b>${esc(t[0])}</b><span>${esc(t[1])}</span></span><span>${size(x.bytes)}</span></button>`;

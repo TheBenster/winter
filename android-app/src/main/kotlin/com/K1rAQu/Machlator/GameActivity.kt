@@ -1136,7 +1136,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // game's own start-up is a black screen that looks like a hang. Under the HUD (the warm-up run shows the log
         // there), over the game's surface.
         // It opens on the store's sign-in when the game has one; the shaders and the game follow.
-        loadingView = LoadingView(this, GameLibrary.current?.name ?: "", GameLibrary.current?.let { GameLibrary.iconFile(this, it.id) },
+        loadingView = if (Winter.on(this)) WinterLoading(this, winterStartLine(), psoWarmupOnly).apply { onStop = ::stopWarmup }
+            else LoadingView(this, GameLibrary.current?.name ?: "", GameLibrary.current?.let { GameLibrary.iconFile(this, it.id) },
             store = if (storeStepDone) "" else launchStore())
         // Nothing on it moves until the screen has turned and the start begins (settleScreen).
         loadingView.still = screenSettled.count != 0L
@@ -1165,7 +1166,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             controlsView,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
-        gyroAim = GyroAim(this) { yaw, pitch, dt -> controlsView.gyro(yaw, pitch, dt) }
+        gyroAim = GyroAim(this) { yaw, pitch, dt ->
+            if (physicalConnected) physicalPad.gyro(yaw, pitch, live) else controlsView.gyro(yaw, pitch, dt)
+        }
         applyPadSettings()
         controlsView.onGearTap = { openSettings() }
         controlsView.onSwitchLayout = { switchLayout() }
@@ -1335,12 +1338,34 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * shaders stubbed after GPU faults is never shown without saying so.
      */
     private fun applyHudMode() {
+        if (psoWarmupOnly && Winter.on(this)) {  // its own screen shows the progress
+            hud.root.alpha = 0f
+            return
+        }
         // The warm-up run shows the log: its card is wide and stays at the top left.
         if (psoWarmupOnly) hud.apply(hudMode, GameHud.POS_TOP_LEFT, 100, 100)
         else hud.apply(hudMode, live.hudPos, live.hudOpacity, live.hudScale, live.hudPipelines)
     }
 
     private lateinit var gyroAim: GyroAim
+
+    /** Under the bar of Winter's start screen: what starts and the driver it starts with. */
+    private fun winterStartLine(): String {
+        val dir = intent.getStringExtra(EXTRA_VK_DRIVER_DIR) ?: ""
+        val driver = if (dir.isEmpty()) null else DriverStore.find(this, java.io.File(dir).name)?.name
+        return Winter.partName(intent.getStringExtra(Winter.EXTRA_PART)) + ", " +
+            (driver?.let { tr("$it driver", "драйвер $it") } ?: tr("system driver", "системный драйвер"))
+    }
+
+    /** "Skip and play" / "Cancel" on Winter's start screen. A cancelled start ends when the shaders under way are done. */
+    private fun stopWarmup(cancel: Boolean) {
+        MachlatorJni.nativeStopWarmup(cancel)
+        if (cancel) perfHandler.postDelayed({
+            GameKeepAliveService.stop(this)
+            finish()
+            Process.killProcess(Process.myPid())
+        }, 8000L)
+    }
 
     private fun applyPadSettings() {
         // The layout chosen in the panel; whatever the previous one held is released by the view.
@@ -1358,10 +1383,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         applyGyro()
     }
 
-    /** The gyroscope is listened to only while aiming with it is on, the game is in front and no real controller plays. */
+    /**
+     * The gyroscope is listened to only while aiming with it is on and the game is in front. With a real controller it
+     * moves the right stick, when it is on all the time (the buttons that switch it on are the on-screen ones).
+     */
     private fun applyGyro() {
         if (!::gyroAim.isInitialized) return
-        val on = live.gyroMode != ControlsEngine.GYRO_OFF && live.padEnabled && !physicalConnected && resumed && !psoWarmupOnly
+        val on = resumed && !psoWarmupOnly &&
+            if (physicalConnected) live.gyroMode == ControlsEngine.GYRO_ALWAYS else live.padEnabled && live.gyroMode != ControlsEngine.GYRO_OFF
         if (on) gyroAim.start() else gyroAim.stop()
     }
 
@@ -1456,6 +1485,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if ((loadingView as? WinterLoading)?.onKey(event) == true) return true
         if (physicalPad.onKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
@@ -1554,7 +1584,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // The phone's SoC by name for the log and for the CPU name the game reads (one table: SocNames.kt).
         MachlatorJni.nativeSetSocName(SocNames.brand())
         // The game's controller rumble (CoreHaptics): the real controller's motors, else the phone's vibrator.
-        Rumble.attach(this)
+        if (live.rumble) Rumble.attach(this) else MachlatorJni.nativeSetVibrator(false)
         if (!psoWarmupOnly) {
             MachlatorJni.attachUrlOpener(this)
             MachlatorJni.attachAppLauncher(this, intent)  // a program the game starts in its place (WINTERMUTE)
@@ -1641,7 +1671,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             // itself): nothing native may be called from here on.
             gameReturned = true
             runOnUiThread {
-                if (psoWarmupOnly) {
+                if (Winter.on(this)) {
+                    if (!psoWarmupOnly) GameKeepAliveService.stop(this)
+                    finish()
+                    Process.killProcess(Process.myPid())
+                } else if (psoWarmupOnly) {
                     // Leave the summary (last log lines) on screen for a moment.
                     launched = false
                     showRecentLog()
