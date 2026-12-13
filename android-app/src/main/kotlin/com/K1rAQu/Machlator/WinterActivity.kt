@@ -350,8 +350,8 @@ class WinterActivity : Activity() {
                 val fromSteam = steamFolder()
                 if (f == null && fromSteam != null) Winter.find(fromSteam)?.let { Winter.adopt(this, it); found = it } else found = f
                 // A new download beside an old folder: the game is the downloaded one from then on.
-                if (fromSteam != null && prefs.getBoolean(Winter.KEY_DLC_DUE, false) && StoreJob.find("steam", Winter.STEAM_APP.toString()) == null) {
-                    Winter.find(fromSteam)?.let { Winter.adopt(this, it); found = it; Winter.writeAddOns(this, it) }
+                if (fromSteam != null && prefs.getBoolean(Winter.KEY_FROM_STEAM, false) && StoreJob.find("steam", Winter.STEAM_APP.toString()) == null) {
+                    Winter.find(fromSteam)?.let { Winter.adopt(this, it); found = it; prefs.edit().remove(Winter.KEY_FROM_STEAM).apply() }
                 }
                 away = if (found == null && path.isNotEmpty()) path else ""
                 entry = found?.let { GameLibrary.current }
@@ -401,7 +401,7 @@ class WinterActivity : Activity() {
             "stop" -> {
                 prep?.let { it.cancel(); prep = null }
                 StoreJob.find("steam", Winter.STEAM_APP.toString())?.let { StoreJob.cancel(this, it) }
-                prefs.edit().remove(Winter.KEY_DLC_DUE).apply()
+                prefs.edit().remove(Winter.KEY_FROM_STEAM).apply()
                 push()
             }
             "pause" -> StoreJob.find("steam", Winter.STEAM_APP.toString())?.let { it.pauseNote = null; StoreJob.pause(this, it) }
@@ -588,7 +588,7 @@ class WinterActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY)
         val extra = SteamStore.addOnsOf(game).map { it.first }.filter { it.appId in wanted }
         SteamStore.saveChoice(this, game, SteamDownload.Choice(extra))
-        prefs.edit().putBoolean("winter_chosen", true).putBoolean(Winter.KEY_DLC_DUE, true).putBoolean(Winter.KEY_PINS_OFF, !pinned).apply()
+        prefs.edit().putBoolean("winter_chosen", true).putBoolean(Winter.KEY_FROM_STEAM, true).putBoolean(Winter.KEY_PINS_OFF, !pinned).apply()
         Winter.usePins(pinned)
         val parent = parent()
         if (waitWifi) {

@@ -15,12 +15,12 @@ import java.util.Locale
 object Winter {
     const val STEAM_APP = 305620
     const val VERSION = "2.61"
-    private const val DLC_FILE = "winter_dlc.txt"
     private const val KEY_APP = "winter_app"
     private const val KEY_ANYWAY = "winter_anyway"
     private const val KEY_RUN_DRIVER = "winter_run_driver"
     private const val KEY_RUN_AT = "winter_run_at"
-    const val KEY_DLC_DUE = "winter_dlc_due"
+    /** A download from Steam was started: its folder becomes the game's when it is complete. */
+    const val KEY_FROM_STEAM = "winter_dlc_due"
     const val KEY_PINS_OFF = "winter_pins_off"
 
     /** The file lists of 2.61 (the depots' manifests): what is downloaded stays that version when the game is updated. */
@@ -102,21 +102,6 @@ object Winter {
         if (p.contains(LogStorage.KEY_RENDER_HEIGHT)) return
         p.edit().putInt(LogStorage.KEY_RENDER_HEIGHT, 720).apply()
         LiveSettings.load(ctx).save(ctx)
-    }
-
-    /**
-     * After a download from Steam: the game is told of the add-ons the account owns and that were downloaded (the
-     * offline Steam stub reads this list beside each .app). A folder the player chose by hand keeps its own list.
-     */
-    fun writeAddOns(ctx: Context, found: Found) {
-        val game = SteamStore.games.firstOrNull { it.appId == STEAM_APP } ?: return
-        val chosen = SteamStore.choiceFor(ctx, game).addOns.map { it.appId }
-        val list = SteamStore.addOnsOf(game).filter { (a, bytes) -> bytes == 0L || a.appId in chosen }.map { it.first }
-        val text = list.joinToString("") { "${it.appId} ${it.name.replace('\n', ' ')}\n" }
-        for (b in listOfNotNull(found.main, found.wm14, found.wm5)) {
-            runCatching { File(b.appDir.parentFile, DLC_FILE).writeText(text) }.onFailure { StoreLog.i("MLR_STORE", "add-ons list: $it") }
-        }
-        prefs(ctx).edit().remove(KEY_DLC_DUE).apply()
     }
 
     // ---------------------------------------------------------------- shaders

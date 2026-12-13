@@ -23,7 +23,7 @@ namespace machlator::frameworks {
 //     an accessor). Each answer is logged on its first call ("Steam stub: <name> called (...)").
 // No callbacks are ever delivered, no network, no achievements / cloud. Off, or with the launcher's Steam mode on
 // (steam_bridge.hpp), nothing changes. Register it after the other shims: it replaces the offline shim's answers.
-// The folder holding the .app: winter_dlc.txt there ("<appid> <name>" per line) sets the DLC list.
+// The folder holding the running .app: the add-ons the game is told of are found from there (tld_addons.hpp).
 void set_steam_offline_stub_game_dir(const std::string& dir);
 void set_steam_offline_stub_app_id(uint32_t app_id);  // 0 = keep the default (305620, The Long Dark)
 size_t register_steam_offline_stub(loader::SymbolResolver& resolver, loader::DyldRuntime& dyld, bool on);
