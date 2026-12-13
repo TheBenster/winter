@@ -68,6 +68,8 @@ class WinterActivity : Activity() {
     @Volatile private var drivers: List<DriverStore.Driver> = emptyList()
     @Volatile private var gpu = ""
     private var seeking = false
+    /** A download has ended and its game is being read: the page stays where it is until that is done. */
+    @Volatile private var settling = false
     private var prep: StorePrep? = null
     private var afterAccess: (() -> Unit)? = null
     private var wanted: List<Int> = emptyList()
@@ -90,12 +92,13 @@ class WinterActivity : Activity() {
         SteamStore.onChange = { post() }
         StoreJob.onChange = { post() }
         StoreJob.onProgress = { tick() }
-        StoreJob.onLibraryChanged = { main.post { look() } }
+        StoreJob.onLibraryChanged = { settling = true; main.post { look() } }
     }
 
     override fun onResume() {
         super.onResume()
         hideBars()
+        starting = false
         web?.onResume()
         if (!GameRemoval.gameRunning(this)) StoreJob.resumeAfterGame(this)
         // The system's page for the files permission has no answer of its own: coming back is the answer.
@@ -260,7 +263,8 @@ class WinterActivity : Activity() {
             put("log", log != null)
             put("licences", JSONArray(licences))
             put("steam", steam())
-            put("prep", prep?.let { JSONObject().put("text", stageText(it)) } ?: JSONObject.NULL)
+            put("prep", prep?.let { JSONObject().put("text", stageText(it)) }
+                ?: if (settling) JSONObject().put("text", tr("Reading the game", "Читаем игру")) else JSONObject.NULL)
             put("job", StoreJob.find("steam", Winter.STEAM_APP.toString())?.let { job(it) } ?: JSONObject.NULL)
         }
     }
@@ -352,10 +356,11 @@ class WinterActivity : Activity() {
                 entry?.let { e ->
                     shaders = Winter.shaders(this, e.id, Winter.driverId(this).takeIf { id -> drivers.any { it.id == id } } ?: "")
                     saves = SaveArchive.collect(GameLibrary.savesDir(this, e.id)).size
-                    log = LogStorage.gamePrefs(this).getString(LogStorage.KEY_LAST_LOG, null)?.let { File(it) }?.takeIf { it.isFile }
+                    log = Winter.lastLog(this)
                 }
             }.onFailure { StoreLog.i("MLR_STORE", "winter: look: $it") }
             looked = true
+            settling = false
             post()
         }
     }
@@ -460,6 +465,8 @@ class WinterActivity : Activity() {
         s.save(this)
     }
 
+    private var starting = false  // a start is on its way: a second press does nothing
+
     private fun play(part: String, shadersOnly: Boolean) {
         if (GameRemoval.gameRunning(this)) {
             startActivity(Intent(this, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
@@ -467,7 +474,9 @@ class WinterActivity : Activity() {
         }
         val f = found ?: return
         val e = entry ?: return
-        if (!File(f.main.appDir.path).isDirectory) { look(); return }
+        if (starting) return
+        if (!f.main.appDir.isDirectory) { look(); return }
+        starting = true
         StoreJob.pauseForGame(this)
         startActivity(Winter.startIntent(this, e, f, part, shadersOnly))
         @Suppress("DEPRECATION")  // acts on the start just made, on every Android version

@@ -162,7 +162,7 @@ object Winter {
         val driver = DriverStore.find(ctx, driverId(ctx))
         val data = GameLibrary.dataDir(ctx, entry.id).apply { mkdirs() }
         val log = File(LogStorage.getLogsDir(ctx), "machlator_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".log")
-        LogStorage.gamePrefs(ctx).edit().putString(LogStorage.KEY_LAST_LOG, log.absolutePath)
+        LogStorage.gamePrefs(ctx).edit()
             .putString(KEY_RUN_DRIVER, driver?.id ?: "").putLong(KEY_RUN_AT, System.currentTimeMillis() / 1000 * 1000).apply()
         val (_, w, h) = GameActivity.resolutionForHeight(renderHeight(ctx))
         return Intent(ctx, GameActivity::class.java)
@@ -190,6 +190,15 @@ object Winter {
     }
 
     const val EXTRA_PART = "winter_part"
+
+    private const val KEEP_LOGS = 8
+
+    /** The log of the last start; older ones than the newest [KEEP_LOGS] are deleted. */
+    fun lastLog(ctx: Context): File? {
+        val logs = LogStorage.getLogsDir(ctx).listFiles { f -> f.isFile && f.name.startsWith("machlator_") }.orEmpty().sortedByDescending { it.name }
+        logs.drop(KEEP_LOGS).forEach { it.delete() }
+        return logs.firstOrNull()
+    }
 
     fun partName(part: String?): String = when (part) {
         "wm14" -> "Wintermute 1–4"

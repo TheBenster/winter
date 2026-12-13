@@ -58,7 +58,8 @@ object LogStorage {
         val game = GameLibrary.current
         if (game != null && game.isNet) return netLogsDir(ctx, game).apply { mkdirs() }
         val root = File(gameRoot(ctx))
-        if (game != null && Environment.isExternalStorageManager() && File(game.appDir).isDirectory) {
+        // "Winter" keeps its logs, the newest few, with itself (Winter.lastLog).
+        if (!Winter.on(ctx) && game != null && Environment.isExternalStorageManager() && File(game.appDir).isDirectory) {
             val chosen = File(root, LOG_SUBDIR)
             chosen.mkdirs()
             if (chosen.isDirectory) return chosen

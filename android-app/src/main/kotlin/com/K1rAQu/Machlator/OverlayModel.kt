@@ -51,6 +51,8 @@ class OverlayFacts(
     val mfxUpscaler: Boolean = false,
     /** The game has MetalFX frame generation: the choice of its generator is offered. */
     val mfxFrameGen: Boolean = false,
+    /** "Winter" (the launcher for The Long Dark alone): only what its own settings offer. */
+    val winter: Boolean = false,
 )
 
 /**
@@ -159,7 +161,9 @@ object OverlayModel {
      * debug mode); any other game the present-time spatial upscalers, which are not offered when MetalFX is there.
      */
     fun spatialUpscalers(f: OverlayFacts): Boolean = !f.mfxUpscaler
-    fun items(section: OverlaySection, f: OverlayFacts): List<OverlayItem> = ITEMS.filter { it.section == section && it.shown(f) }
+    fun items(section: OverlaySection, f: OverlayFacts): List<OverlayItem> = ITEMS.filter { it.section == section && it.shown(f) && (!f.winter || it.id in WINTER) }
+
+    private val WINTER = setOf("hud_mode", "hud_place", "upscaler", "fps_limit", "widescreen", "gpu_turbo", "controls_show", "gyro")
 
     /** The sections that have something to show in this run. */
     fun sections(f: OverlayFacts): List<OverlaySection> = OverlaySection.values().filter { items(it, f).isNotEmpty() }

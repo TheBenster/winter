@@ -150,9 +150,9 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
         val left = (w - 1600 * k) / 2 + 96 * k
         val right = w - left
         val p = share()
-        cover(c, dark, w, h)
+        cover(c, if (p >= 1f && night != null) night else dark, w, h)
         // The lights come up from the left with a soft edge.
-        if (night != null && p > 0f) {
+        if (night != null && p > 0f && p < 1f) {
             val edge = w * 0.22f
             val x = (w + edge) * p
             val save = c.saveLayer(0f, 0f, w, h, null)

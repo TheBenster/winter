@@ -1204,6 +1204,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             mfxKnown = metalFx != null,
             mfxUpscaler = metalFx?.upscaler == true,
             mfxFrameGen = metalFx?.frameInterpolation == true,
+            winter = Winter.on(this),
         )
         settingsPanel = GameSettingsPanel(
             this,
