@@ -1,5 +1,5 @@
 @echo off
-rem Machlator build for Windows.
+rem Winter build for Windows.
 rem
 rem Everything the build needs is checked first and downloaded when it is missing:
 rem   Python 3.9+      (embeddable Python into .deps\python when none is installed)
@@ -9,13 +9,10 @@ rem   Android SDK      (platform-tools, build-tools 36.0.0, platform android-36,
 rem                     which asks you to accept the Android SDK licence)
 rem See tools\toolchain.py for where each tool is looked for (JAVA_HOME, ANDROID_HOME, KOTLIN_HOME, ...).
 rem
-rem   build.bat                 build work\Machlator.apk
-rem   build.bat install         build, install it on the phone connected over USB (USB debugging on) and start it
+rem   build.bat                 build work\Winter.apk
+rem   build.bat install         build, install it on the device connected over USB (USB debugging on) and start it
 rem   build.bat deps            only check / download the toolchain
 rem   build.bat clean           rebuild every native object
-rem   build.bat ludashi         also build work\Machlator-ludashi.apk (same app under the package name of the
-rem                             Ludashi benchmark, label "Machlator LD": some vendor firmwares lift performance limits
-rem                             for known benchmark packages), install both and start that one
 rem Further arguments go to tools\build_apk.py (e.g. --accept-licenses, --no-download); "nopause" skips the pause.
 setlocal EnableExtensions
 cd /d "%~dp0"
@@ -44,12 +41,11 @@ if not defined PY (
 )
 
 if /i "%MODE%"=="build"   set "ARGS="
-if /i "%MODE%"=="install" set "ARGS=--install --launch main"
+if /i "%MODE%"=="install" set "ARGS=--install --launch"
 if /i "%MODE%"=="deps"    set "ARGS=--deps-only"
 if /i "%MODE%"=="clean"   set "ARGS=--clean"
-if /i "%MODE%"=="ludashi" set "ARGS=--ludashi --install --launch ludashi"
 if not defined ARGS if /i not "%MODE%"=="build" (
-    echo Unknown mode "%MODE%". Use: build, install, deps, clean or ludashi.
+    echo Unknown mode "%MODE%". Use: build, install, deps or clean.
     set "RC=2"
     goto finished
 )
@@ -60,7 +56,7 @@ set "RC=%ERRORLEVEL%"
 :finished
 echo.
 if "%RC%"=="0" (
-    if /i "%MODE%"=="deps" (echo Toolchain ready.) else (echo Done: APK files are in work\)
+    if /i "%MODE%"=="deps" (echo Toolchain ready.) else (echo Done: work\Winter.apk)
 ) else (
     echo BUILD FAILED, exit code %RC%
 )

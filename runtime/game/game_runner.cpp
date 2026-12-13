@@ -1393,7 +1393,7 @@ GamePaths prepare_process(const RunnerConfig& cfg, GameProfile* profile) {
     ensure_dir(home_dir);
     ensure_dir(tmp_dir);
 
-    MLR_LOGI(kTag, "=== Machlator " MLR_BUILD_VERSION " launching %s ===",
+    MLR_LOGI(kTag, "=== Winter " MLR_BUILD_VERSION " launching %s ===",
              profile ? profile->display_name() : paths.exe_path.c_str());
     if (profile) {
         MLR_LOGI(kTag, "Game profile: %s (%s)", profile->id(), profile->bundle_id());

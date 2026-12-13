@@ -1,12 +1,11 @@
 #!/usr/bin/env sh
-# Machlator build for Linux and macOS (the same steps as build.bat; needs python3 3.9+ on PATH).
+# Winter build for Linux and macOS (the same steps as build.bat; needs python3 3.9+ on PATH).
 # The JDK, Kotlin compiler and Android SDK / NDK are found or downloaded by tools/toolchain.py.
 #
-#   ./build.sh            build work/Machlator.apk
+#   ./build.sh            build work/Winter.apk
 #   ./build.sh install    build, install on the phone connected over USB and start it
 #   ./build.sh deps       only check / download the toolchain
 #   ./build.sh clean      rebuild every native object
-#   ./build.sh ludashi    also build the benchmark-named variant (see build.bat), install both, start that one
 # Further arguments go to tools/build_apk.py (e.g. --accept-licenses, --no-download).
 set -eu
 cd "$(dirname "$0")"
@@ -16,11 +15,10 @@ mode="${1:-build}"
 
 case "$mode" in
     build)   set -- "$@" ;;
-    install) set -- --install --launch main "$@" ;;
+    install) set -- --install --launch "$@" ;;
     deps)    set -- --deps-only "$@" ;;
     clean)   set -- --clean "$@" ;;
-    ludashi) set -- --ludashi --install --launch ludashi "$@" ;;
-    *) echo "Unknown mode '$mode'. Use: build, install, deps, clean or ludashi." >&2; exit 2 ;;
+    *) echo "Unknown mode '$mode'. Use: build, install, deps or clean." >&2; exit 2 ;;
 esac
 
 PY="${PYTHON:-python3}"

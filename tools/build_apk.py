@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Builds the signed Machlator APK (Kotlin launcher + JNI + C++20 runtime).
+"""Builds Winter.apk, the launcher for The Long Dark (Kotlin + JNI + C++20 runtime), signed.
 
 The toolchain (JDK, Android SDK / NDK, Kotlin compiler) is found or downloaded by tools/toolchain.py; nothing else
 is needed besides Python 3.9+. Every build gets a new versionCode and versionName (patch 0..99, minor 0..9, each
-carrying into the next: the first APK is 0.1.0 with versionCode 1, after 0.1.99 comes 0.2.0, after 0.9.99 1.0.0), written back into AndroidManifest.xml and build.gradle.kts; never reuse or lower one.
+carrying into the next), written back into build.gradle.kts; never reuse or lower one.
 """
 
 from __future__ import annotations
@@ -28,15 +28,9 @@ import toolchain  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = ROOT / "android-app"
 WORK = ROOT / "work" / "apk_build"
-OUT_APK = ROOT / "work" / "Machlator.apk"
-# The same build under a benchmark app's package name (--ludashi), installable next to the main one.
-OUT_APK_LUDASHI = ROOT / "work" / "Machlator-ludashi.apk"
-# "Winter" (--winter): the launcher for The Long Dark alone. Same classes and libraries; its own manifest, resources and
-# assets (android-app/src/winter/), without LSFG (GPL-3.0) and the Steam host, which it does not use.
-WINTER_DIR = APP_DIR / "src" / "winter"
-WINTER_PACKAGE = "com.winter.tld"
-WINTER_LEFT_OUT = {"libmlr_lsfg.so", "libmlr_steamhost.so"}
-OUT_APK_WINTER = ROOT / "work" / "Winter.apk"
+OUT_APK = ROOT / "work" / "Winter.apk"
+# The app's id. The classes keep their own package (com.K1rAQu.Machlator.*), which the JNI symbols are named after.
+PACKAGE = "com.winter.tld"
 # Object files and dependency lists survive between builds (WORK is wiped every time): only translation units whose
 # source, headers or flags changed are compiled again.
 OBJ_CACHE = ROOT / "work" / "obj_cache"
@@ -53,13 +47,10 @@ TARGET = "--target=aarch64-linux-android34"
 ARCH_FLAGS = ["-march=armv8.2-a+lse+rcpc"]
 CMAKE_LISTS = APP_DIR / "CMakeLists.txt"
 RES_DIR = APP_DIR / "src" / "main" / "res"
-# Licence texts shipped inside the APK (assets/licenses/): the APK carries GPL-3.0 code (libmlr_lsfg.so) and
-# MIT / BSD / zlib / Apache-2.0 code whose notices must travel with the binary. (source in the repo, name in the APK)
+# Licence texts shipped inside the APK (assets/licenses/): the APK carries MIT / BSD / Apache-2.0 code whose notices must travel with the binary. (source in the repo, name in the APK)
 LICENSE_FILES = [
     (ROOT / "LICENSE", "LICENSE.txt"),
     (ROOT / "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
-    (ROOT / "runtime" / "third_party" / "lsfg" / "LICENSE.bannerlator", "GPL-3.0.txt"),
-    (ROOT / "runtime" / "third_party" / "dxbc" / "LICENSE.md", "DXVK-zlib.txt"),
     (ROOT / "runtime" / "third_party" / "fsr3" / "LICENSE.txt", "AMD-FidelityFX-MIT.txt"),
 ]
 
@@ -115,29 +106,22 @@ def run(cmd: list[str | Path], env: dict[str, str] | None = None) -> subprocess.
 
 
 def next_version() -> tuple[int, str]:
-    """Каждый собранный APK получает новый versionCode (источник истины — AndroidManifest.xml)."""
-    text = MANIFEST.read_text(encoding="utf-8")
-    m = re.search(r'android:versionCode="(\d+)"', text)
+    """Every APK gets a new versionCode; build.gradle.kts holds the last one."""
+    m = re.search(r"versionCode = (\d+)", GRADLE_KTS.read_text(encoding="utf-8"))
     if not m:
-        raise SystemExit(f"versionCode not found in {MANIFEST}")
+        raise SystemExit(f"versionCode not found in {GRADLE_KTS}")
     code = int(m.group(1)) + 1
     return code, version_name_for(code)
 
 
 def store_version(code: int, name: str) -> None:
-    """Записывает версию в манифест и build.gradle.kts только после успешной сборки."""
-    replacements = [
-        (MANIFEST, r'android:versionCode="\d+"', f'android:versionCode="{code}"'),
-        (MANIFEST, r'android:versionName="[^"]*"', f'android:versionName="{name}"'),
-        (GRADLE_KTS, r"versionCode = \d+", f"versionCode = {code}"),
-        (GRADLE_KTS, r'versionName = "[^"]*"', f'versionName = "{name}"'),
-    ]
-    for path, pattern, repl in replacements:
-        text = path.read_text(encoding="utf-8")
-        new_text, n = re.subn(pattern, repl, text, count=1)
+    """Writes the version into build.gradle.kts, after a build that succeeded."""
+    text = GRADLE_KTS.read_text(encoding="utf-8")
+    for pattern, repl in ((r"versionCode = \d+", f"versionCode = {code}"), (r'versionName = "[^"]*"', f'versionName = "{name}"')):
+        text, n = re.subn(pattern, repl, text, count=1)
         if n != 1:
-            raise SystemExit(f"pattern {pattern!r} not found in {path}")
-        path.write_text(new_text, encoding="utf-8")
+            raise SystemExit(f"pattern {pattern!r} not found in {GRADLE_KTS}")
+    GRADLE_KTS.write_text(text, encoding="utf-8")
 
 
 def translator_id() -> str:
@@ -153,16 +137,12 @@ def translator_id() -> str:
     return h.hexdigest()[:16]
 
 
-def cmake_sources(target: str, command: str = "add_library", keyword: str = "SHARED") -> list[Path]:
-    """Sources of add_library(<target> SHARED ...) in android-app/CMakeLists.txt: the one list of what is built.
-
-    With command="target_sources", keyword="PRIVATE": the sources target_sources(<target> PRIVATE ...) adds (the game
-    profiles of the machlator library).
-    """
+def cmake_sources(target: str) -> list[Path]:
+    """Sources of add_library(<target> SHARED ...) in android-app/CMakeLists.txt: the one list of what is built."""
     text = CMAKE_LISTS.read_text(encoding="utf-8")
-    m = re.search(re.escape(command) + r"\(\s*" + re.escape(target) + r"\s+" + keyword + r"\b(.*?)\)", text, re.S)
+    m = re.search(r"add_library\(\s*" + re.escape(target) + r"\s+SHARED\b(.*?)\)", text, re.S)
     if not m:
-        raise SystemExit(f"{command}({target} {keyword} ...) not found in {CMAKE_LISTS}")
+        raise SystemExit(f"add_library({target} SHARED ...) not found in {CMAKE_LISTS}")
     out: list[Path] = []
     for tok in re.findall(r'"([^"]+)"|(\S+)', m.group(1)):
         entry = tok[0] or tok[1]
@@ -176,7 +156,7 @@ def cmake_sources(target: str, command: str = "add_library", keyword: str = "SHA
             raise SystemExit(f"{CMAKE_LISTS}: source of {target} not found: {path}")
         out.append(path)
     if not out:
-        raise SystemExit(f"{CMAKE_LISTS}: {command}({target}) lists no sources")
+        raise SystemExit(f"{CMAKE_LISTS}: add_library({target}) lists no sources")
     return out
 
 
@@ -249,31 +229,6 @@ def link_and_strip(objs: list[Path], link_flags: list[str], name: str, version_n
     print(f">> {name}: {out.stat().st_size} bytes in the APK, symbols in {unstripped}")
 
 
-def build_lsfg(out: Path, version_name: str) -> None:
-    """Compiles and links libmlr_lsfg.so from the add_library(mlr_lsfg ...) list of android-app/CMakeLists.txt."""
-    third = ROOT / "runtime" / "third_party"
-    dxbc_inc = [f"-I{third / 'dxbc' / 'include' / d}" for d in ("dxbc", "spirv", "util", "dxvk")]
-    base = ["-std=c++17", "-O2", *ARCH_FLAGS, "-fPIC", "-fexceptions", "-frtti", "-fvisibility=hidden", "-w",
-            "-DNDEBUG", "-gline-tables-only", "-fno-omit-frame-pointer"]
-    sources = cmake_sources("mlr_lsfg")
-    dxbc_src = [s for s in sources if (third / "dxbc") in s.parents]
-    lsfg_src = [s for s in sources if s not in dxbc_src]
-    objs = compile_units(dxbc_src, base + dxbc_inc, {}, "mlr_lsfg_dxbc")
-    objs += compile_units(
-        lsfg_src,
-        base + dxbc_inc + [
-            f"-I{third / 'lsfg'}",
-            "-DVK_NO_PROTOTYPES=1",
-            "-DVK_USE_PLATFORM_ANDROID_KHR",
-            # The engine's __android_log_print lines go to the runtime's log (lsfg_log_redirect.h).
-            "-include", str(third / "lsfg" / "lsfg_log_redirect.h"),
-        ],
-        {},
-        "mlr_lsfg",
-    )
-    link_and_strip(objs, ["-static-libstdc++", "-llog", "-Wl,--no-undefined"], "libmlr_lsfg.so", version_name, out)
-
-
 def manifest_package() -> str:
     m = re.search(r'<manifest[^>]*\spackage="([^"]+)"', MANIFEST.read_text(encoding="utf-8"), re.S)
     if not m:
@@ -285,42 +240,21 @@ def manifest_package() -> str:
 JAVA_RESOURCES: dict[str, bytes] = {}
 
 
-def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_package: str, version_code: int,
-                version_name: str, native_libs: list[Path], keystore: Path, base_manifest: Path = MANIFEST,
-                res_zip: Path | None = None, assets: Path | None = None) -> None:
-    """aapt2 link + dex + native libraries + zipalign + sign for one variant of the APK.
+def package_apk(version_code: int, version_name: str, native_libs: list[Path], keystore: Path) -> None:
+    """aapt2 link + dex + native libraries + zipalign + sign.
 
-    A variant under another package name (the "ludashi" build) is the same code: aapt2 --rename-manifest-package
-    changes the application id and keeps the class names (com.K1rAQu.Machlator.*, which the JNI symbols are named
-    after). Two installed apps cannot declare the same provider authority, so the manifest copy of such a variant
-    gets "<package>.logs" and "<package>.saves" (LogFileProvider and SavesDocumentsProvider build the same strings
-    from Context.packageName).
+    aapt2 --rename-manifest-package gives the app its id and keeps the class names. The provider authorities follow the
+    id: "<id>.logs" and "<id>.saves" (LogFileProvider and SavesDocumentsProvider build the same strings from
+    Context.packageName).
     """
-    manifest = base_manifest
-    extra: list[str] = []
-    if package != base_package:
-        text = base_manifest.read_text(encoding="utf-8")
-        all_auth = re.findall(r'android:authorities="[^"]*"', text)
-        text, n = re.subn(r'android:authorities="' + re.escape(base_package) + r'\.(logs|saves)"',
-                          lambda m: f'android:authorities="{package}.{m.group(1)}"', text)
-        if n != 2 or len(all_auth) != 2:
-            raise SystemExit(f"expected the .logs and .saves android:authorities in {base_manifest}, found {all_auth}")
-        if label:
-            text, n = re.subn(r'(<application\b[^>]*?android:label=")[^"]*(")', rf"\g<1>{label}\g<2>", text, count=1,
-                              flags=re.S)
-            if n != 1:
-                raise SystemExit(f"android:label of <application> not found in {MANIFEST}")
-        if base_manifest == MANIFEST:
-            text, n_icon = re.subn(r'android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher_ld"', text)
-            text, n_round = re.subn(r'android:roundIcon="@mipmap/ic_launcher_round"',
-                                    'android:roundIcon="@mipmap/ic_launcher_ld_round"', text)
-            if n_icon != 1 or n_round != 1:
-                raise SystemExit(f"expected android:icon and android:roundIcon in {MANIFEST}")
-        manifest = WORK / f"AndroidManifest.{tag}.xml"
-        manifest.write_text(text, encoding="utf-8")
-        extra = ["--rename-manifest-package", package]
-    unaligned_apk = WORK / f"unaligned.{tag}.apk"
-    aligned_apk = WORK / f"aligned.{tag}.apk"
+    text, n = re.subn(r'android:authorities="' + re.escape(manifest_package()) + r'\.(logs|saves)"',
+                      lambda m: f'android:authorities="{PACKAGE}.{m.group(1)}"', MANIFEST.read_text(encoding="utf-8"))
+    if n != 2 or len(re.findall(r'android:authorities="', text)) != 2:
+        raise SystemExit(f"expected the .logs and .saves android:authorities in {MANIFEST}")
+    manifest = WORK / "AndroidManifest.xml"
+    manifest.write_text(text, encoding="utf-8")
+    unaligned_apk = WORK / "unaligned.apk"
+    aligned_apk = WORK / "aligned.apk"
     run([
         AAPT2,
         "link",
@@ -337,13 +271,13 @@ def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_p
         "--version-name",
         version_name,
         "--replace-version",
-        # Launcher icon (res/) and the licence texts (assets/licenses/).
         "-R",
-        str(res_zip or WORK / "res.zip"),
+        str(WORK / "res.zip"),
         "--auto-add-overlay",
         "-A",
-        str(assets or WORK / "assets"),
-        *extra,
+        str(WORK / "assets"),
+        "--rename-manifest-package",
+        PACKAGE,
         "-o",
         str(unaligned_apk),
     ])
@@ -353,8 +287,7 @@ def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_p
         for name, data in sorted(JAVA_RESOURCES.items()):
             zf.writestr(name, data)
         for lib in native_libs:
-            if base_manifest != WINTER_DIR / "AndroidManifest.xml" or lib.name not in WINTER_LEFT_OUT:
-                zf.write(lib, f"lib/arm64-v8a/{lib.name}")
+            zf.write(lib, f"lib/arm64-v8a/{lib.name}")
     run([ZIPALIGN, "-f", "4", str(unaligned_apk), str(aligned_apk)])
     run([
         APKSIGNER,
@@ -366,7 +299,7 @@ def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_p
         "--key-pass",
         "pass:android",
         "--out",
-        str(out_apk),
+        str(OUT_APK),
         str(aligned_apk),
     ])
 
@@ -388,27 +321,21 @@ def adb_device_state() -> tuple[str | None, str]:
     return None, "no device connected"
 
 
-def install_variants(variants: list[tuple[str, str, str | None, Path]], base_package: str, launch: str) -> None:
-    """Installs every built APK on the connected phone; a missing phone is a note, not an error."""
+def install(launch: bool) -> None:
+    """Installs the APK on the connected device; a missing device is a note, not an error."""
     serial, state = adb_device_state()
     if serial is None:
         print(f"\nInstall skipped: {state}.")
         return
-    for tag, package, _label, out_apk in variants:
-        print(f"\n== Installing [{tag}] {package} on {serial} ==")
-        run([ADB, "-s", serial, "install", "-r", str(out_apk)])
-    tags = {tag: package for tag, package, _l, _o in variants}
-    # "auto": the benchmark-named build when it was built (it is the one the test run is for), else the main one.
-    target = ("ludashi" if "ludashi" in tags else "main") if launch == "auto" else launch
-    if target in tags:
-        # The activity class keeps its original package under a renamed application id.
-        screen = "WinterActivity" if target == "winter" else "LibraryActivity"
-        run([ADB, "-s", serial, "shell", "am", "start", "-n", f"{tags[target]}/{base_package}.{screen}"])
+    print(f"\n== Installing {PACKAGE} on {serial} ==")
+    run([ADB, "-s", serial, "install", "-r", str(OUT_APK)])
+    if launch:
+        run([ADB, "-s", serial, "shell", "am", "start", "-n", f"{PACKAGE}/{manifest_package()}.WinterActivity"])
 
 
 def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)  # keep our lines in order with the tools' own output
-    parser = argparse.ArgumentParser(description="Build the Machlator APK")
+    parser = argparse.ArgumentParser(description="Build Winter.apk")
     parser.add_argument("--deps-only", action="store_true",
                         help="Only check the toolchain and download what is missing; build nothing")
     parser.add_argument("--no-download", action="store_true",
@@ -416,22 +343,11 @@ def main() -> int:
     parser.add_argument("--accept-licenses", action="store_true",
                         help="Answer 'y' to sdkmanager's Android SDK licence questions (only if you accept them)")
     parser.add_argument("--install", action="store_true",
-                        help="Install the built APK(s) via adb when a phone is connected, then start the launcher")
-    parser.add_argument("--launch", choices=["auto", "main", "ludashi", "winter", "none"], default="auto",
-                        help="Which variant --install starts afterwards (auto: ludashi when built, else main)")
-    parser.add_argument("--ludashi", action="store_true",
-                        help="Also build the same APK under a benchmark app's package name (see --ludashi-package): "
-                             "some vendor firmwares give full performance to known benchmark packages")
-    parser.add_argument("--ludashi-package", default="com.ludashi.benchmark",
-                        help="Package name of the second variant (default: com.ludashi.benchmark)")
-    parser.add_argument("--winter", action="store_true",
-                        help=f"Also build the launcher for The Long Dark alone, \"Winter\" ({WINTER_PACKAGE})")
+                        help="Install the APK via adb when a device is connected")
+    parser.add_argument("--launch", action="store_true", help="With --install: start the launcher afterwards")
     parser.add_argument("--clean", action="store_true", help="Drop the object cache: recompile every source")
-    parser.add_argument("--core-only", action="store_true",
-                        help="Check that the core builds without any game profile: compile and link the sources of "
-                             "add_library(machlator ...) alone (no target_sources), then stop. No APK, no new version")
     parser.add_argument("--native-only", action="store_true",
-                        help="Compile and link libmachlator.so (core and game profiles), then stop. No APK, no new version")
+                        help="Compile and link libmachlator.so, then stop. No APK, no new version")
     parser.add_argument("--validation-layer", type=Path, metavar="SO",
                         help="DEBUG builds only: put this arm64 libVkLayer_khronos_validation.so (Khronos "
                              "Vulkan-ValidationLayers Android release, Apache-2.0) into the APK; the marker file "
@@ -445,15 +361,12 @@ def main() -> int:
         return 0
 
     version_code, version_name = next_version()
-    if args.core_only:
-        version_name = "core-only"
-        print("== Core-only check: libmachlator.so without game profiles (no APK, no new version) ==")
-    elif args.native_only:
+    if args.native_only:
         version_name = "native-only"
-        print("== Native-only build: libmachlator.so with game profiles (no APK, no new version) ==")
+        print("== Native-only build: libmachlator.so (no APK, no new version) ==")
     else:
         # The version is the first line of every build log, and the runtime prints it first in every game log.
-        print(f"== Building Machlator {version_name} (versionCode {version_code}) ==")
+        print(f"== Building Winter {version_name} (versionCode {version_code}) ==")
     configure_toolchain(toolchain.ensure(download_missing=not args.no_download, accept_licenses=args.accept_licenses))
 
     if WORK.exists():
@@ -484,16 +397,15 @@ def main() -> int:
         # MLR_GUARDED_BY without their mutex are warnings. The define teaches the analysis libc++'s mutex types.
         "-Wthread-safety",
         "-D_LIBCPP_ENABLE_THREAD_SAFETY_ANNOTATIONS",
-        # Release build, like libmlr_lsfg.so and CMake's Release type. The runtime itself has no assert(); this covers
+        # Release build, like CMake's Release type. The runtime itself has no assert(); this covers
         # headers that use one (checked 2026-11-28, docs/optimization-audit-7.md, 4.2).
         "-DNDEBUG",
         f"-I{ROOT / 'runtime'}",
     ]
     so_out = WORK / "lib" / "arm64-v8a" / "libmachlator.so"
-    core_sources = cmake_sources("machlator")
-    profile_sources = [] if args.core_only else cmake_sources("machlator", "target_sources", "PRIVATE")
+    sources = cmake_sources("machlator")
     objs = compile_units(
-        core_sources + profile_sources,
+        sources,
         common_flags + [
             # Nothing interposes the runtime's exported symbols (the guest binds through SymbolResolver), so calls
             # between them may be direct and inlined. No (Thin)LTO: the objc_msgSend asm references symbols by name.
@@ -523,12 +435,8 @@ def main() -> int:
         version_name,
         so_out,
     )
-    if args.core_only:
-        print(f"\nCore-only check passed: {len(core_sources)} core sources compile and link with -Wl,--no-undefined "
-              f"and no game profile ({len(cmake_sources('machlator', 'target_sources', 'PRIVATE'))} profile sources left out).")
-        return 0
     if args.native_only:
-        print(f"\nNative-only build passed: {len(core_sources)} core + {len(profile_sources)} profile sources.")
+        print(f"\nNative-only build passed: {len(sources)} sources.")
         return 0
 
     # 1b. libmlr_vkhook.so: custom Vulkan driver hook (vk_driver_hook.cpp). Linked -z global so that
@@ -554,28 +462,16 @@ def main() -> int:
         hook_out,
     )
 
-    # 1c. libmlr_lsfg.so: LSFG frame generation (third-party engine + DXBC translator, see android-app/CMakeLists.txt).
-    # A library of its own with its own C++ runtime; libmachlator.so opens it with dlopen when the player supplied a
-    # Lossless.dll, so a build problem or a missing file here can never keep the game from starting.
-    build_lsfg(WORK / "lib" / "arm64-v8a" / "libmlr_lsfg.so", version_name)
-
-    # 1d. libmlr_steamhost.so: the Steam host of the ":steam" process (android-app/src/main/cpp/steam_host/). It loads
-    # Valve's libsteamclient.so, which the player downloads in the launcher; nothing of Valve's is in the APK.
-    steam_objs = compile_units(cmake_sources("mlr_steamhost"), common_flags + ["-fvisibility=hidden"], {}, "mlr_steamhost")
-    link_and_strip(steam_objs, ["-static-libstdc++", "-ldl", "-llog", "-Wl,--no-undefined"], "libmlr_steamhost.so",
-                   version_name, WORK / "lib" / "arm64-v8a" / "libmlr_steamhost.so")
-
     # 2. Compile Kotlin sources into one jar (a jar, not loose .class files: their paths would overflow the Windows
     # command line of the d8 wrapper).
-    kt_sources = sorted([*(APP_DIR / "src" / "main" / "kotlin").rglob("*.kt"), *(WINTER_DIR / "kotlin").rglob("*.kt")])
+    kt_sources = sorted((APP_DIR / "src" / "main" / "kotlin").rglob("*.kt"))
     classes_jar = WORK / "classes.jar"
-    # EXPERIMENTAL (branch experimental/steam): the Steam client's Java libraries (tools/steam_libs.py: pinned
+    # The Steam client's Java libraries (tools/steam_libs.py: pinned
     # versions, each file checked against its SHA-256). The class path goes through an argument file, because the
     # compiler's .bat wrapper splits a command line at ";".
     steam_jars = steam_libs.for_apk(download=not args.no_download)
     # The sources go through the same file: on Windows a command line of the .bat wrapper ends at 8191 characters, and
-    # about a hundred source paths reach that as soon as the repository lies a few folders deep (0.2.92: the build
-    # worked in D:\Ports\Machlator and failed in a longer path).
+    # about a hundred source paths reach that as soon as the repository lies a few folders deep.
     kotlinc_args = WORK / "kotlinc.args"
     kotlinc_args.write_text(
         '-classpath "' + os.pathsep.join([str(PLATFORM_JAR), *map(str, steam_jars)]).replace("\\", "\\\\") + '"\n' +
@@ -632,14 +528,10 @@ def main() -> int:
                     "kotlin-compiler zip from JetBrains)") if src.parent.name == "license" else ""
             raise SystemExit(f"licence file missing: {src}{hint}")
         shutil.copyfile(src, WORK / "assets" / "licenses" / name)
-    # The launcher's own assets (android-app/src/main/assets/: the start picture). The list of Cyberpunk 2077 files the
-    # launcher checked up to 0.3.26 (game_files.tsv) is gone: a copy left in the work folder by an older build is not packed.
-    app_assets = APP_DIR / "src" / "main" / "assets"
-    (WORK / "assets" / "game_files.tsv").unlink(missing_ok=True)
-    shutil.copytree(app_assets, WORK / "assets", dirs_exist_ok=True)
+    # The launcher's page, its pictures and fonts, the on-screen controller.
+    shutil.copytree(APP_DIR / "src" / "main" / "assets", WORK / "assets", dirs_exist_ok=True)
 
-    # 5. Link APK resources/manifest via aapt2, bundle dex & .so, zipalign & sign. One compiled set of classes and
-    # libraries goes into every variant: the variants differ only in the manifest (package name, label, authority).
+    # 5. Link APK resources/manifest via aapt2, bundle dex & .so, zipalign & sign.
     if args.validation_layer:
         if args.validation_layer.name != "libVkLayer_khronos_validation.so" or not args.validation_layer.is_file():
             raise SystemExit(f"--validation-layer: not a libVkLayer_khronos_validation.so: {args.validation_layer}")
@@ -669,33 +561,16 @@ def main() -> int:
             "-keypass",
             "android",
             "-dname",
-            "CN=Machlator Debug,O=Machlator,C=US",
+            "CN=Winter Debug,O=Winter,C=US",
         ])
 
     OUT_APK.parent.mkdir(parents=True, exist_ok=True)
-    base_package = manifest_package()
-    # (tag, package, launcher label, output file)
-    variants = [("main", base_package, None, OUT_APK)]
-    if args.ludashi:
-        variants.append(("ludashi", args.ludashi_package, "Machlator LD", OUT_APK_LUDASHI))
-    for tag, package, label, out_apk in variants:
-        package_apk(tag, package, label, out_apk, base_package, version_code, version_name, native_libs, keystore)
-    if args.winter:
-        run([AAPT2, "compile", "--dir", str(WINTER_DIR / "res"), "-o", str(WORK / "res.winter.zip")])
-        assets = WORK / "assets.winter"
-        shutil.copytree(WORK / "assets" / "licenses", assets / "licenses", ignore=shutil.ignore_patterns("GPL-3.0.txt"))
-        shutil.copytree(WINTER_DIR / "assets", assets, dirs_exist_ok=True)
-        variants.append(("winter", WINTER_PACKAGE, None, OUT_APK_WINTER))
-        package_apk("winter", WINTER_PACKAGE, None, OUT_APK_WINTER, base_package, version_code, version_name, native_libs,
-                    keystore, WINTER_DIR / "AndroidManifest.xml", WORK / "res.winter.zip", assets)
+    package_apk(version_code, version_name, native_libs, keystore)
     store_version(version_code, version_name)
-    print()
-    for tag, package, _label, out_apk in variants:
-        print(f"Built signed APK [{tag}]: {out_apk} ({out_apk.stat().st_size} bytes), package {package}, "
-              f"version {version_name} (versionCode {version_code})")
-
+    print(f"\nBuilt signed APK: {OUT_APK} ({OUT_APK.stat().st_size} bytes), package {PACKAGE}, "
+          f"version {version_name} (versionCode {version_code})")
     if args.install:
-        install_variants(variants, base_package, args.launch)
+        install(args.launch)
 
     return 0
 

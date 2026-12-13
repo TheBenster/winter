@@ -7,10 +7,6 @@ extracted/
 # Toolchain downloaded by tools/toolchain.py (JDK, Kotlin, Android SDK / NDK, embeddable Python)
 .deps/
 
-# Machlator Host settings: paired phones and their keys
-tools/machlator_host.json
-tools/machlator_host.json.tmp
-
 # Signing keys (the debug key lives in work/debug.keystore)
 *.keystore
 *.jks

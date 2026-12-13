@@ -15,6 +15,7 @@
 #include "frameworks/frameworks_core.hpp"
 #include "frameworks/host_net.hpp"
 #include "game/game_runner.hpp"
+#include "graphics/framegen/lsfg_host.hpp"  // set_display_hz
 #include "graphics/metal/compile_governor.hpp"
 #include "graphics/metal/metal_api.hpp"
 #include "graphics/vulkan/gpu_turbo.hpp"

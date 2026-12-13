@@ -11,13 +11,9 @@ set(RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../runtime")
 # ...). The game binary itself needs ARMv8.5. add_compile_options reaches C, C++ and asm of the targets declared after it.
 add_compile_options(-march=armv8.2-a+lse+rcpc)
 
-# The source lists of the add_library() calls and of target_sources(machlator ...) below are the single description of
+# The source lists of the add_library() calls below are the single description of
 # what goes into the native libraries: tools/build_apk.py (the build that produces every APK) reads them from this
 # file. Keep one source per line, either "${RUNTIME_DIR}/<path>" or a path relative to android-app/.
-#
-# add_library(machlator ...) is the core: it knows no game and links on its own (tools/build_apk.py --core-only checks
-# that). Game profiles (runtime/profiles/<id>/) are added by target_sources below; each registers itself with the core
-# (runtime/game/game_profile.hpp).
 add_library(machlator SHARED
     src/main/cpp/jni_bridge.cpp
     "${RUNTIME_DIR}/core/logger.cpp"
@@ -100,19 +96,7 @@ add_library(machlator SHARED
     "${RUNTIME_DIR}/vfs/net_client.cpp"
     "${RUNTIME_DIR}/vfs/net_cache.cpp"
     "${RUNTIME_DIR}/vfs/net_vfs.cpp"
-)
-
-# Engine modules (runtime/engines/<id>/) and game profiles.
-target_sources(machlator PRIVATE
-    "${RUNTIME_DIR}/engines/ue4/ue4_module.cpp"
     "${RUNTIME_DIR}/engines/unity/unity_frame_rate.cpp"
-    "${RUNTIME_DIR}/profiles/cp2077/cp2077_profile.cpp"
-    "${RUNTIME_DIR}/profiles/cp2077/cp2077_build.cpp"
-    "${RUNTIME_DIR}/profiles/cp2077/cp2077_cvars.cpp"
-    "${RUNTIME_DIR}/profiles/cp2077/cp2077_engine.cpp"
-    "${RUNTIME_DIR}/profiles/cp2077/cp2077_memory_budget.cpp"
-    "${RUNTIME_DIR}/profiles/cp2077/bink_trace.cpp"
-    "${RUNTIME_DIR}/profiles/palworld/palworld_profile.cpp"
 )
 
 target_include_directories(machlator PRIVATE "${RUNTIME_DIR}")
@@ -131,60 +115,3 @@ target_include_directories(mlr_vkhook PRIVATE "${RUNTIME_DIR}")
 target_compile_options(mlr_vkhook PRIVATE -fno-exceptions -fno-rtti -fvisibility=hidden -fvisibility-inlines-hidden)
 target_link_options(mlr_vkhook PRIVATE -nostdlib++ -Wl,-z,global)
 target_link_libraries(mlr_vkhook PRIVATE dl log)
-
-# LSFG frame generation, a library of its own (runtime/third_party/README.md): Bannerlator's port of the Lossless
-# Scaling 3.1 shader chain (GPL-3.0) and DXVK's DXBC -> SPIR-V translator (zlib) that turns the shaders of the player's
-# own Lossless.dll into Vulkan shaders. libmachlator.so does not link it: graphics/framegen/lsfg_host.cpp opens it with
-# dlopen only when the launcher passed a Lossless.dll, and talks to it through the C functions of lsfg_bridge.h.
-add_library(mlr_lsfg SHARED
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_alpha.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_beta.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_bridge.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_chain.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_common.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_delta.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_dll.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_dxbc.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_engine.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_gamma.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_generate.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_governor.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_mipmaps.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_pacer.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_probe.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_shaders.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_vkd.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_analysis.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_chunk_isgn.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_chunk_shex.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_common.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_compiler.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_decoder.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_defs.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_header.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_module.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_names.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_reader.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_util.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/spirv/spirv_code_buffer.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/spirv/spirv_module.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/util/util_log.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/util/util_string.cpp"
-)
-set_target_properties(mlr_lsfg PROPERTIES CXX_STANDARD 17)
-target_include_directories(mlr_lsfg PRIVATE
-    "${RUNTIME_DIR}/third_party/lsfg"
-    "${RUNTIME_DIR}/third_party/dxbc/include/dxbc"
-    "${RUNTIME_DIR}/third_party/dxbc/include/spirv"
-    "${RUNTIME_DIR}/third_party/dxbc/include/util"
-    "${RUNTIME_DIR}/third_party/dxbc/include/dxvk")
-# Third-party code as it came (-w); only the lsfgb_* functions are exported. The engine's logcat lines are redirected
-# into the runtime's log by lsfg_log_redirect.h.
-target_compile_options(mlr_lsfg PRIVATE -fexceptions -frtti -fvisibility=hidden -w -DNDEBUG -DVK_NO_PROTOTYPES=1
-    -DVK_USE_PLATFORM_ANDROID_KHR -include "${RUNTIME_DIR}/third_party/lsfg/lsfg_log_redirect.h")
-target_link_libraries(mlr_lsfg PRIVATE log)
-
-# The Steam host (SteamHostService.kt, process ":steam"): signs Valve's Android Steam client - downloaded by the player
-# from Valve's server, never in the APK - in with the launcher's session. Android side only: no runtime code, no game.
-add_library(mlr_steamhost SHARED "src/main/cpp/steam_host/steam_host.cpp")
-target_link_libraries(mlr_steamhost PRIVATE dl log)

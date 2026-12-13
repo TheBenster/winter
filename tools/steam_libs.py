@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EXPERIMENTAL (branch experimental/steam): the third-party Java libraries of the launcher's Steam client.
+"""The third-party Java libraries of the launcher's Steam client.
 
 JavaSteam (MIT, https://github.com/Longi94/JavaSteam) with everything it needs at run time, and Bouncy Castle for its
 cryptography. The list is what Gradle resolved for in.dragonbra:javasteam:1.8.0 and javasteam-depotdownloader:1.8.0 on
@@ -64,7 +64,7 @@ LIBS = [
 PC_ONLY = {"zstd-jni-1.5.7-6.jar"}
 ANDROID_AAR = "zstd-jni-1.5.7-6.aar"
 # Shown in the APK (assets/licenses/Steam-LIBRARIES.txt) beside the licence files the libraries carry themselves.
-NOTICE = """Libraries of the experimental Steam client in this application, unmodified, from Maven Central:
+NOTICE = """Libraries of the Steam client in this application, unmodified, from Maven Central:
 
 JavaSteam 1.8.0 and its depot downloader (in.dragonbra) - MIT License - https://github.com/Longi94/JavaSteam
 Bouncy Castle 1.83 (org.bouncycastle) - MIT License - https://www.bouncycastle.org/licence.html
@@ -105,7 +105,7 @@ def fetch(download: bool = True) -> list[Path]:
             url = f"{MAVEN}/{group.replace('.', '/')}/{artifact}/{version}/{name}"
             print(f">> downloading {url}", flush=True)
             tmp = path.with_suffix(".part")
-            req = urllib.request.Request(url, headers={"User-Agent": "machlator-build"})
+            req = urllib.request.Request(url, headers={"User-Agent": "winter-build"})
             with urllib.request.urlopen(req) as r, open(tmp, "wb") as f:
                 while block := r.read(1 << 20):
                     f.write(block)
