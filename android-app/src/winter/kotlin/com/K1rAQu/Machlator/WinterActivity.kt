@@ -256,7 +256,7 @@ class WinterActivity : Activity() {
                     .put("wm5", f.wm5?.version ?: JSONObject.NULL))
             })
             put("gfx", JSONObject().put("res", Winter.renderHeight(this@WinterActivity)).put("up", live.spatialUpscaler).put("sharp", live.spatialSharpness)
-                .put("aspect", live.aspectMode).put("fps", live.fpsLimit).put("turbo", live.gpuTurbo).put("hud", live.hudMode.coerceIn(0, 2)))
+                .put("aspect", live.aspectMode).put("fps", live.fpsLimit).put("turbo", live.gpuTurbo).put("heat", if (live.thermalGuard) 1 else 0).put("hud", live.hudMode.coerceIn(0, 2)))
             put("screen", JSONObject().put("w", w).put("h", h).put("ratio", ratio(w, h)))
             put("drivers", JSONArray(drivers.map { JSONObject().put("id", it.id).put("name", it.name).put("info", it.driverVersion.ifEmpty { it.description }) }))
             put("drv", Winter.driverId(this@WinterActivity).takeIf { id -> drivers.any { it.id == id } } ?: "")
@@ -463,6 +463,7 @@ class WinterActivity : Activity() {
             "aspect" -> s.aspectMode = value
             "fps" -> s.fpsLimit = value
             "turbo" -> s.gpuTurbo = value
+            "heat" -> s.thermalGuard = value != 0
             "hud" -> s.hudMode = value
         }
         s.save(this)

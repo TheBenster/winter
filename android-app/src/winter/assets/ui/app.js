@@ -198,7 +198,7 @@ ${s.loading ? '' : `<div class="btns" style="margin-top: 40px">${btn('refresh', 
   gfx() {
     const g = S.gfx, f = +(focus.gfx || 'g1').slice(1), up = g.up;
     const rows = T.gfx.map((name, i) => `<div class="row ${i === 2 && !up ? 'dim' : ''}" ${K('g' + i, null, () => turn(i, -1), () => turn(i, 1))}>${SMEAR}<span>${name}</span><div><button type="button" data-turn="${i},-1" aria-label="${T.prev}">${arrow('M20 1 L2 13 L20 25 Z')}</button><b>${shown(i)}</b><button type="button" data-turn="${i},1" aria-label="${T.next}">${arrow('M2 1 L20 13 L2 25 Z')}</button></div></div>`).join('');
-    const say = [T.g_res, T.g_up[up](`${S.screen.w} × ${S.screen.h}`), T.g_sharp, `${T.g_aspect} ${S.screen.ratio}.`, T.g_fps, T.g_turbo, T.g_hud][f];
+    const say = [T.g_res, T.g_up[up](`${S.screen.w} × ${S.screen.h}`), T.g_sharp, `${T.g_aspect} ${S.screen.ratio}.`, T.g_fps, T.g_turbo, T.g_heat, T.g_hud][f];
     return [BG.set, page(T.settings, T.item.gfx, rows, `<div class="peek"><img src="up_off.jpg" alt="${T.picture}"><div><img src="${up ? 'up_mid.jpg' : 'up_off.jpg'}" alt=""><img src="up_sharp.jpg" alt="" style="opacity: ${up ? g.sharp / 100 : 0}"></div><i></i>
 <span style="left: 0">${T.noup}</span><span style="right: 0">${up ? `${UPS[up]}, ${pct(g.sharp)}` : T.noup}</span></div><div class="say"><h2>${T.gfx[f]}</h2><p class="pale">${say}</p></div>`)];
   },
@@ -242,12 +242,12 @@ function qr(rows) {
 
 // ---------------------------------------------------------------- graphics settings
 const RES = [[480, '854 × 480'], [540, '960 × 540'], [720, '1280 × 720'], [900, '1600 × 900'], [1080, '1920 × 1080']];
-const UPS = ['', 'FSR 1', 'SGSR 1'], FPS = [0, 30, 45, 60, 90, 120], COUNT = [RES.length, 3, 21, 5, FPS.length, 3, 3];
-const NAMES = ['res', 'up', 'sharp', 'aspect', 'fps', 'turbo', 'hud'];
+const UPS = ['', 'FSR 1', 'SGSR 1'], FPS = [0, 30, 45, 60, 90, 120], COUNT = [RES.length, 3, 21, 5, FPS.length, 3, 2, 3];
+const NAMES = ['res', 'up', 'sharp', 'aspect', 'fps', 'turbo', 'heat', 'hud'];
 const resAt = () => Math.max(0, RES.findIndex((r) => r[0] === S.gfx.res));
 const index = (i) => { const v = S.gfx[NAMES[i]]; return i === 0 ? resAt() : i === 2 ? v / 5 : i === 4 ? Math.max(0, FPS.indexOf(v)) : v; };
 const shown = (i) => [() => RES[resAt()][1], () => UPS[S.gfx.up] || T.off, () => S.gfx.up ? pct(S.gfx.sharp) : T.nosharp, () => ['16:9', T.screen, '21:9', '16:10', '4:3'][S.gfx.aspect],
-  () => S.gfx.fps || T.nolimit, () => [T.off, T.max, T.awake][S.gfx.turbo], () => [T.off, T.compact, T.full][S.gfx.hud]][i]();
+  () => S.gfx.fps || T.nolimit, () => [T.off, T.max, T.awake][S.gfx.turbo], () => T.heat[S.gfx.heat], () => [T.off, T.compact, T.full][S.gfx.hud]][i]();
 function turn(i, d) {
   focus.gfx = 'g' + i;
   if (i !== 2 || S.gfx.up) {
