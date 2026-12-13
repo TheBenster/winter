@@ -58,6 +58,7 @@ struct PendingPresent {
     uint64_t swap_gen = 0;
     VkSemaphore wait_sem = VK_NULL_HANDLE;  // render_done_sem: destroyed only after the present call (see below)
     uint64_t submit_seq = 0;
+    int64_t tick_ns = 0;  // MlrCAMetalDrawable::tick_ns
     // Frame generation: swapchain images with the generated frames, presented before the frame itself.
     uint32_t gen_count = 0;
     uint32_t gen_image[fg_present::kMaxGen]{};
@@ -233,6 +234,7 @@ void cb_commit(MlrMTLCommandBuffer* cb, objc::SEL) {
     cb->commit_tid = static_cast<int32_t>(gettid());
     cb->lock_wait_at_commit_ns = stage0::rec_lock_wait_ns();
     cb->presents = cb->pending_present != nullptr;
+    if (!cb->presents && present_clock::current_tick() == 0) present_clock::note_game_commit(cb->commit_call_ns);
     PendingPresent pp;
     // Frame generation: what the engine plans for this frame and a swapchain image per generated frame. Before the
     // recording lock, because the wait for an image can take a display refresh.
@@ -531,6 +533,7 @@ void cb_submit_locked(MlrMTLCommandBuffer* cb, PendingPresent& pp, fg_present::F
         cb->pending_present->shown = true;
         pp.image_index = cb->pending_present->image_index;
         pp.swap_gen = cb->pending_present->swap_gen;
+        pp.tick_ns = cb->pending_present->tick_ns;
         pp.wait_sem = cb->render_done_sem;
         pp.submit_seq = cb->submit_seq;
         {
@@ -594,7 +597,7 @@ void cb_submit_locked(MlrMTLCommandBuffer* cb, PendingPresent& pp, fg_present::F
 // the GPU work of the frame already finished, all of it holding the queue lock. The semaphore, signalled and never
 // waited, is still retired: it is destroyed (never reused) once the submission completed.
 bool present_image_now(uint32_t image_index, uint64_t swap_gen, VkSemaphore wait_sem, uint64_t submit_seq,
-                       bool gpu_done = false) {
+                       bool gpu_done = false, int64_t tick_ns = 0) {
     bool ok = false;
     bool waited = false;  // the present itself waits on wait_sem
     {
@@ -602,7 +605,7 @@ bool present_image_now(uint32_t image_index, uint64_t swap_gen, VkSemaphore wait
         std::lock_guard qlock(g_vk->queue_mutex());
         if (swap_gen == g_swapchain_gen.load(std::memory_order_relaxed)) {
             waited = !gpu_done && wait_sem != VK_NULL_HANDLE;
-            ok = g_vk->present(image_index, gpu_done ? VK_NULL_HANDLE : wait_sem);
+            ok = g_vk->present(image_index, gpu_done ? VK_NULL_HANDLE : wait_sem, nullptr, tick_ns);
         } else {
             static std::atomic<uint32_t> s_stale{0};
             if (s_stale.fetch_add(1, std::memory_order_relaxed) < 8) {
@@ -886,6 +889,7 @@ struct Item {
     VkSemaphore wait_sem = VK_NULL_HANDLE;
     uint64_t submit_seq = 0;
     int64_t commit_ns = 0;  // mono_now_ns() at the commit
+    int64_t tick_ns = 0;    // plain: the display link tick of the frame (present_clock), 0 = none
     bool plain = false;     // an ordinary present: as soon as the GPU finished it; else paced (game_fg_pacing)
     bool own = false;       // paced: the runtime's own frame generation (FSR 3.1 / LSFG at present), not the game's
     bool fg_gen = false;    // paced: a generated frame (it goes out before the real one)
@@ -917,7 +921,7 @@ void thread_main() {
             const int64_t gpu_done = mono_now_ns();
             present_gate::hold(it.gate);  // the game's own pacing (FSR 3 frame generation): see PresentGate
             const int64_t at = mono_now_ns();
-            present_image_now(it.image_index, it.swap_gen, it.wait_sem, it.submit_seq, /*gpu_done=*/gpu_ok);
+            present_image_now(it.image_index, it.swap_gen, it.wait_sem, it.submit_seq, /*gpu_done=*/gpu_ok, it.tick_ns);
             plain_present_stats::note(it.commit_ns, gpu_done - it.commit_ns, !gpu_ok, at, mono_now_ns() - at);
         } else {
             // The generated frame (between the previous and the current real frame) comes first and the real one after
@@ -1037,6 +1041,7 @@ void present_after_commit(const PendingPresent& pp) {
         // (in_flight), so the game stays at most one frame ahead of the GPU.
         fg_pacer::Item it{pp.image_index, pp.swap_gen, pp.wait_sem, pp.submit_seq, commit_ns};
         it.plain = true;
+        it.tick_ns = pp.tick_ns;
         it.gate = pp.gate;  // the pacer thread holds the present for it and releases the events
         fg_pacer::enqueue(it);
         ok = true;  // the result comes later, on the pacer thread

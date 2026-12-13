@@ -444,6 +444,7 @@ struct MlrCAMetalDrawable : objc::ObjcObject {
     uint32_t image_index = 0;
     uint64_t swap_gen = 0;  // g_swapchain_gen when image_index was acquired: present skips stale images
     uint64_t drawable_id = 0;
+    int64_t tick_ns = 0;  // taken inside a display link callback: its tick (present_clock), 0 = not
     VkSemaphore acquire_sem = VK_NULL_HANDLE;
     double presented_time = 0.0;  // set when the presenting command buffer completed
     // Composited drawable (drawableSize differs from the Android surface): `texture` is an offscreen image of

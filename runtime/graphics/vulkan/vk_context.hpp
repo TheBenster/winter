@@ -124,7 +124,9 @@ public:
     // minAccelerationStructureScratchOffsetAlignment of the device (1 when ray queries are off).
     uint32_t accel_scratch_alignment() const { return accel_scratch_align_; }
     // Caller holds queue_mutex() (and has checked that `image_idx` belongs to the current swapchain).
-    bool present(uint32_t image_idx, VkSemaphore wait_sem, VkResult* out_result = nullptr);
+    // tick_ns: the display link tick the frame was taken at (present_clock), 0 = none; it decides when the frame is
+    // to be on screen.
+    bool present(uint32_t image_idx, VkSemaphore wait_sem, VkResult* out_result = nullptr, int64_t tick_ns = 0);
     // VK_GOOGLE_display_timing is on: presents carry ids and a "Display timing" line reports their times on screen.
     bool has_display_timing() const { return has_display_timing_; }
     // The swapchain's refresh cycle (vkGetRefreshCycleDurationGOOGLE), ns; 0 = unknown.
@@ -585,6 +587,7 @@ private:
     struct DtCall {
         uint32_t id = 0;
         int64_t call_ns = 0;
+        int64_t tick_ns = 0, desired_ns = 0;  // present_clock
     };
     DtCall dt_calls_[kDtCalls] = {};
     uint32_t dt_present_id_ = 0, dt_last_id_ = 0;

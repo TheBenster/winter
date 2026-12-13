@@ -48,6 +48,7 @@
 #include "../../frameworks/frameworks_core.hpp"
 #include "../framegen/lsfg_host.hpp"
 #include "../nn/nn_vk.hpp"
+#include "../present_clock.hpp"
 #include "../../vfs/net_vfs.hpp"
 #include "../vulkan/perf_hint.hpp"
 #include "../vulkan/gpu_allocator.hpp"

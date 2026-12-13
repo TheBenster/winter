@@ -23,6 +23,7 @@
 #include "../../core/device_info.hpp"
 #include "../../core/logger.hpp"
 #include "../../core/thread_annotations.hpp"
+#include "../present_clock.hpp"
 #include "gpu_allocator.hpp"
 #include "gpu_turbo.hpp"
 #include "mali_counters.hpp"
@@ -1495,7 +1496,7 @@ bool VkContext::replace_surface(ANativeWindow* window) {
 #endif
 }
 
-bool VkContext::present(uint32_t image_idx, VkSemaphore wait_sem, VkResult* out_result) {
+bool VkContext::present(uint32_t image_idx, VkSemaphore wait_sem, VkResult* out_result, int64_t tick_ns) {
     if (swapchain_ == VK_NULL_HANDLE) {
         if (out_result) *out_result = VK_ERROR_OUT_OF_DATE_KHR;
         return false;
@@ -1508,8 +1509,8 @@ bool VkContext::present(uint32_t image_idx, VkSemaphore wait_sem, VkResult* out_
     pi.swapchainCount = 1;
     pi.pSwapchains = &swapchain_;
     pi.pImageIndices = &image_idx;
-    // Every present carries an id (no desired time: the pacer decides when to call), so its time on screen can be
-    // read back afterwards.
+    // Every present carries an id, so its time on screen can be read back afterwards. A frame of a display link tick
+    // also says when it is to be there (present_clock); for the others the pacer decides when to call.
     VkPresentTimeGOOGLE ptime{0, 0};
     VkPresentTimesInfoGOOGLE ptimes{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
     const int64_t call_ns = steady_ns();
@@ -1519,14 +1520,16 @@ bool VkContext::present(uint32_t image_idx, VkSemaphore wait_sem, VkResult* out_
         ptimes.swapchainCount = 1;
         ptimes.pTimes = &ptime;
         pi.pNext = &ptimes;
-        dt_calls_[ptime.presentID % kDtCalls] = {ptime.presentID, call_ns};
+        ptime.desiredPresentTime = static_cast<uint64_t>(present_clock::slot_for(tick_ns, call_ns));
+        dt_calls_[ptime.presentID % kDtCalls] = {ptime.presentID, call_ns, tick_ns,
+                                                 static_cast<int64_t>(ptime.desiredPresentTime)};
     }
     const VkResult r = vkQueuePresentKHR(graphics_queue_, &pi);  // caller holds queue_mtx_
     gpu_turbo_note_present();  // GPU Turbo MAX CLOCK holds the clock only while frames are shown
     if (out_result) *out_result = r;
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) log_swapchain_error("present", r);
     if (r == VK_SUBOPTIMAL_KHR) note_suboptimal();
-    if (has_display_timing_ && (ptime.presentID % 8) == 0) collect_display_timing_locked(call_ns);
+    if (has_display_timing_ && (tick_ns != 0 || (ptime.presentID % 8) == 0)) collect_display_timing_locked(call_ns);
     return r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR;
 }
 
@@ -1703,7 +1706,10 @@ void VkContext::collect_display_timing_locked(int64_t now) {
             actual - static_cast<int64_t>(p.earliestPresentTime) > cycle / 2) {
             ++dt_late_;
         }
-        if (dt_last_id_ != 0 && p.presentID == dt_last_id_ + 1 && actual > dt_last_actual_ns_) {
+        const bool consecutive = dt_last_id_ != 0 && p.presentID == dt_last_id_ + 1;
+        const bool known = c.id == p.presentID;
+        present_clock::note_shown(actual, cycle, known ? c.tick_ns : 0, known ? c.desired_ns : 0, c.call_ns, consecutive);
+        if (consecutive && actual > dt_last_actual_ns_) {
             const int64_t iv = actual - dt_last_actual_ns_;
             const double ms = static_cast<double>(iv) / 1e6;
             dt_iv_sum_ms_ += ms;

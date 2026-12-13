@@ -50,6 +50,8 @@
 #include "../darwin/darwin_abi.hpp"
 #include "../darwin/darwin_commoncrypto.hpp"
 #include "../darwin/darwin_libsystem_ext.hpp"
+#include "../darwin/thread_policy.hpp"
+#include "../graphics/present_clock.hpp"
 #include "carbon_keylayout.hpp"
 #include "../objc/objc_runtime.hpp"
 #include "frameworks_core.hpp"
@@ -2373,16 +2375,20 @@ int32_t ue4_cv_display_link_start(void* link) {
     const uint32_t mine = l->run.fetch_add(1) + 1;
     std::thread([l, mine] {
         pthread_setname_np(pthread_self(), "CVDisplayLink");
-        using clock = std::chrono::steady_clock;
-        auto next = clock::now();
+        machlator::darwin::apply_runtime_thread_policy("display link");
+        namespace pc = machlator::gfx::present_clock;
+        pc::Tick tick;
         int64_t frame = 0;
         while (l->running.load() && l->run.load() == mine) {
             const double hz = refresh_hz();
-            const auto period = std::chrono::nanoseconds(static_cast<int64_t>(1e9 / hz));
-            next += period;
-            const auto now = clock::now();
-            if (next < now) next = now + period;
-            std::this_thread::sleep_until(next);
+            // On the panel's own refreshes once they are known (present_clock.hpp), else a timer at `hz`.
+            tick = pc::next_tick(tick, static_cast<int64_t>(1e9 / hz));
+            const int64_t period = tick.period_ns;
+            timespec until{};
+            until.tv_sec = static_cast<time_t>(tick.wake_ns / 1'000'000'000LL);
+            until.tv_nsec = static_cast<long>(tick.wake_ns % 1'000'000'000LL);
+            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, nullptr) == EINTR) {
+            }
             if (!l->running.load() || l->run.load() != mine) break;
             CVOutputCallback cb = l->callback.load();
             if (!cb) continue;
@@ -2390,17 +2396,19 @@ int32_t ue4_cv_display_link_start(void* link) {
             CVTimeStampD t_now{}, t_out{};
             for (CVTimeStampD* t : {&t_now, &t_out}) {
                 t->video_time_scale = 1000000000;
-                t->video_refresh_period = period.count();
+                t->video_refresh_period = period;
                 t->rate_scalar = 1.0;
                 t->flags = 0x1 | 0x2 | 0x8 | 0x10;  // video time, host time, rate scalar, refresh period valid
             }
-            t_now.host_time = darwin_mach_absolute_time();
-            t_now.video_time = frame * period.count();
-            t_out.host_time = t_now.host_time + static_cast<uint64_t>(period.count());
-            t_out.video_time = (frame + 1) * period.count();
+            t_now.host_time = tick.exact ? static_cast<uint64_t>(tick.time_ns) : darwin_mach_absolute_time();
+            t_now.video_time = frame * period;
+            t_out.host_time = t_now.host_time + static_cast<uint64_t>(period);
+            t_out.video_time = (frame + 1) * period;
             uint64_t flags_out = 0;
             objc::AutoreleasePoolScope pool;
+            pc::begin_tick(tick);
             cb(l, &t_now, &t_out, 0, &flags_out, l->context.load());
+            pc::end_tick();
         }
         objc::release_object(l);
     }).detach();

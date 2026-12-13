@@ -160,6 +160,7 @@ void pace_next_drawable() {
             }
         }
         if (limit == 0 && eco_period == 0) {
+            present_clock::take_limit(0);
             s_target_ns = 0;
             s_period_seen = 0;
             g_paced_period_ns.store(0, std::memory_order_relaxed);
@@ -171,6 +172,12 @@ void pace_next_drawable() {
         const int64_t game_period = std::max<int64_t>(limit ? 1'000'000'000LL / limit : 0, eco_period);
         const int64_t period = game_period / (fg ? 2 : 1);
         g_paced_period_ns.store(period, std::memory_order_relaxed);
+        // Display link ticks on the panel's refreshes pace the game at this period already: a sleep here would only
+        // push the frame off its slot.
+        if (!fg && present_clock::take_limit(period)) {
+            s_target_ns = 0;
+            return;
+        }
         // A new limit, the first frame or a long gap (loading, pause): start the grid at "now" rather than racing to
         // catch up with frames that never happened.
         if (period != s_period_seen || s_target_ns == 0 || now - s_target_ns > 4 * period) {
@@ -252,6 +259,8 @@ void* layer_next_drawable(MlrCAMetalLayer* l, objc::SEL) {
     drw->swap_gen = from.gen;
     drw->drawable_id = next_drw_id.fetch_add(1, std::memory_order_relaxed);
     drw->acquire_sem = acq_sem;
+    drw->tick_ns = present_clock::current_tick();
+    present_clock::note_drawable();
     // +0 like -[CAMetalLayer nextDrawable]: the caller's pool owns it; presentDrawable: retains it until the
     // presenting command buffer completed.
     objc::set_object_dtor(drw, &drawable_dtor);

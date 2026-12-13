@@ -24,6 +24,7 @@
 
 #include "../../core/logger.hpp"
 #include "../../darwin/thread_policy.hpp"
+#include "../present_clock.hpp"
 
 namespace machlator::gfx::vk::perf_hint {
 namespace {
@@ -54,6 +55,10 @@ constexpr int64_t kMinActualNs = 100'000;
 // period is the GPU's frame time, and the CPU threads stay far below three quarters of it (no needless boost, the
 // point of V2).
 constexpr double kV2TargetScale = 0.75;
+// Display link games (present_clock): the reported time is the whole chain from the tick to the frame's last commit,
+// main thread and render thread one after the other, with waits. Over a tick's distance it costs a frame, so the
+// target leaves a third of it for the frames where the camera turns into something heavier.
+constexpr double kChainTargetScale = 0.65;
 constexpr const char* kMeasureText = "busiest hinted thread's CPU time per frame vs 0.75 x the pacing period (V2)";
 constexpr const char* kLegacyMeasureText = "LEGACY frame period minus pacing waits vs 0.9 x GPU time per frame";
 std::atomic<bool> g_legacy_measure{false};
@@ -709,6 +714,12 @@ void on_present(int64_t now_ns, uint64_t gpu_busy_total_ns, int64_t paced_period
         actual = std::max<int64_t>(cpu.max_ns, kMinActualNs);
         const double period = paced_period_ns > 0 ? static_cast<double>(paced_period_ns) : g_period_ema;
         target = std::clamp<int64_t>(std::llround(period * kV2TargetScale), kMinTargetNs, kMaxTargetNs);
+        int64_t chain_ns = 0, tick_ns = 0;
+        if (present_clock::chain(now_ns, chain_ns, tick_ns)) {
+            actual = std::max(actual, chain_ns);
+            target = std::clamp<int64_t>(std::llround(static_cast<double>(tick_ns) * kChainTargetScale), kMinTargetNs,
+                                         kMaxTargetNs);
+        }
     }
     if (!g_session) {
         if (now_ns < g_retry_ns) return;

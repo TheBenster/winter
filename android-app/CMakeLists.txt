@@ -65,6 +65,7 @@ add_library(machlator SHARED
     "${RUNTIME_DIR}/graphics/vulkan/gpu_turbo.cpp"
     "${RUNTIME_DIR}/graphics/vulkan/mali_counters.cpp"
     "${RUNTIME_DIR}/graphics/vulkan/perf_hint.cpp"
+    "${RUNTIME_DIR}/graphics/present_clock.cpp"
     "${RUNTIME_DIR}/graphics/framegen/lsfg_host.cpp"
     "${RUNTIME_DIR}/graphics/nn/nn_vk.cpp"
     "${RUNTIME_DIR}/graphics/metal/metal_shaders.cpp"
