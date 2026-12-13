@@ -26,8 +26,9 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
 
     private val night = picture("ui/night.jpg")
     private val dark = picture("ui/night0.jpg")
-    private val head = font("ui/fonts/head.ttf", Typeface.create("sans-serif-condensed", Typeface.BOLD))
-    private val body = font("ui/fonts/body.ttf", Typeface.create("sans-serif-condensed", Typeface.NORMAL))
+    private val head = font("ui/fonts/head.ttf", 800, Typeface.BOLD)
+    private val body = font("ui/fonts/body.ttf", 500, Typeface.NORMAL)
+    private val bold = font("ui/fonts/body.ttf", 700, Typeface.BOLD)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val src = Rect()
     private val dst = RectF()
@@ -51,7 +52,10 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
         context.assets.open(name).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) }
     }.getOrNull()
 
-    private fun font(name: String, other: Typeface): Typeface = runCatching { Typeface.createFromAsset(context.assets, name) }.getOrDefault(other)
+    /** The launcher's own fonts are variable ones: the weight is an axis of the file. */
+    private fun font(name: String, weight: Int, style: Int): Typeface = runCatching {
+        Typeface.Builder(context.assets, name).setFontVariationSettings("'wght' $weight").setWeight(weight).build()
+    }.getOrNull() ?: Typeface.create("sans-serif-condensed", style)
 
     override fun set(stage: Int, done: Int, total: Int, secs: Long, heat: Int) {
         if (!ready) return
@@ -134,7 +138,7 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
         paint.shader = null
         paint.color = LIGHT
         c.drawCircle(left + 18 * k, y, 18 * k, paint)
-        paint.typeface = Typeface.create(body, Typeface.BOLD)
+        paint.typeface = bold
         paint.textSize = 22 * k
         paint.color = NIGHT
         c.drawText(letter, left + 18 * k - paint.measureText(letter) / 2, y + 8 * k, paint)
