@@ -48,6 +48,11 @@ void end_tick();
 int64_t current_tick();  // the tick whose callback runs on this thread, 0 = none
 void note_drawable();    // this thread took a drawable
 bool merge_presents();   // kMerge
+bool presents_from_ticks();  // the display link callback has been presenting the game's frames
+// CLOCK_MONOTONIC now minus the tick's time on the tick's thread, else 0. Unity does not take the host time it is given
+// as the frame's time but reads clock_gettime_nsec_np at the end of the callback (UnityPlayer +0x104d100): with looks
+// and waits for a drawable that is up to 6 ms off the time the frame is shown for.
+int64_t ideal_time_skew();
 // The frame rate limit (its period, 0 = none) goes into the tick distance. True: the ticks pace the game, no sleep.
 bool take_limit(int64_t period_ns);
 void note_game_commit(int64_t now_ns);  // a command buffer without a present was committed outside a tick

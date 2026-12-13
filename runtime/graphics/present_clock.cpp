@@ -118,6 +118,7 @@ thread_local uint32_t t_look = 0;
 thread_local int64_t t_commit = 0;  // the game's last commit when the callback began
 int g_misses = 0;            // ticks without a frame since the last one with
 int64_t g_first_miss = 0;
+std::atomic<bool> g_tick_presenter{false};  // it did for a second at least once (loading pauses do not count)
 int g_presenting = 0;        // the callback presents by itself: counts up with frames, down without
 int g_skips_on_purpose = 0;  // frames that were ready before a tick that did not take them (vSyncCount 2 and up)
 
@@ -248,6 +249,7 @@ void end_tick() {
         }
         g_misses = 0;
         g_presenting = std::min(g_presenting + 1, 120);
+        if (g_presenting >= 60) g_tick_presenter.store(true, std::memory_order_relaxed);
         ++g_st.frames;
         if (t_look) ++g_st.waited;
     } else if (t_look == 0) {
@@ -261,6 +263,15 @@ void end_tick() {
 int64_t current_tick() { return t_tick; }
 void note_drawable() { t_drawable = true; }
 bool merge_presents() { return on(kMerge); }
+
+bool presents_from_ticks() {
+    return g_tick_presenter.load(std::memory_order_relaxed);
+}
+
+int64_t ideal_time_skew() {
+    if (t_tick == 0 || !on(kIdealTime) || !g_locked.load(std::memory_order_relaxed)) return 0;
+    return std::max<int64_t>(mono_ns() - t_tick, 0);
+}
 
 bool take_limit(int64_t period_ns) {
     if (t_tick == 0) return false;

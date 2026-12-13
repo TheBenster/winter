@@ -105,6 +105,7 @@ add_library(machlator SHARED
 # Engine modules (runtime/engines/<id>/) and game profiles.
 target_sources(machlator PRIVATE
     "${RUNTIME_DIR}/engines/ue4/ue4_module.cpp"
+    "${RUNTIME_DIR}/engines/unity/unity_frame_rate.cpp"
     "${RUNTIME_DIR}/profiles/cp2077/cp2077_profile.cpp"
     "${RUNTIME_DIR}/profiles/cp2077/cp2077_build.cpp"
     "${RUNTIME_DIR}/profiles/cp2077/cp2077_cvars.cpp"

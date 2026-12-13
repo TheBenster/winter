@@ -47,6 +47,7 @@
 #include <wchar.h>
 
 #include "../core/logger.hpp"
+#include "../graphics/present_clock.hpp"
 #include "../loader/tls_manager.hpp"
 #include "../objc/objc_runtime.hpp"
 #include "../vfs/net_vfs.hpp"
@@ -2121,7 +2122,9 @@ void register_darwin_symbols(
     reg("_clock_gettime_nsec_np", +[](int clk) -> uint64_t {
         DarwinTimespec ts{};
         if (darwin_clock_gettime(clk, &ts) != 0) return 0;
-        return static_cast<uint64_t>(ts.tv_sec) * 1'000'000'000ULL + static_cast<uint64_t>(ts.tv_nsec);
+        const uint64_t ns = static_cast<uint64_t>(ts.tv_sec) * 1'000'000'000ULL + static_cast<uint64_t>(ts.tv_nsec);
+        // Inside a display link callback: the tick's time (present_clock). Not the CPU time clocks (12, 16).
+        return clk <= 9 ? ns - static_cast<uint64_t>(machlator::gfx::present_clock::ideal_time_skew()) : ns;
     });
     // mkpath_np: mkdir -p; returns 0 or the error number (not -1 + errno), EEXIST when the whole path already existed.
     reg("_mkpath_np", +[](const char* path, mode_t mode) -> int {

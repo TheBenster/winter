@@ -30,6 +30,7 @@
 
 #include "darwin_crt.hpp"
 #include "../core/device_info.hpp"
+#include "../engines/unity/unity_frame_rate.hpp"
 #include "../core/logger.hpp"
 #include "../loader/dyld_compat.hpp"
 
@@ -951,6 +952,7 @@ extern "C" void* darwin_dlsym(void* handle, const char* symbol) {
     }
     res = eos_login::wrap(symbol, res);
     MLR_LOGI(kTag, "dlsym(handle=%p, '%s') -> %p", handle, symbol, res);
+    res = machlator::engines::unity_frame_rate::wrap_dlsym(symbol, res);
     if (!res) t_dl_error = std::string("dlsym(") + symbol + "): symbol not found";
     return res;
 }
