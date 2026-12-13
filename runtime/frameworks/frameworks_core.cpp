@@ -1420,11 +1420,11 @@ void nsnc_removeObserver(objc::ObjcObject*, objc::SEL, void* obs) {
     std::vector<void*> blocks;
     {
         std::lock_guard lock(g_notif_mtx);
-        auto it = std::remove_if(g_notif_entries.begin(), g_notif_entries.end(),
-                                 [obs](const NotifEntry& e) { return e.observer == obs || e.token == obs; });
-        for (auto j = it; j != g_notif_entries.end(); ++j)
-            if (j->block) blocks.push_back(j->block);
-        g_notif_entries.erase(it, g_notif_entries.end());
+        const auto gone = [obs](const NotifEntry& e) { return e.observer == obs || e.token == obs; };
+        // Before remove_if: behind its end it leaves copies of the kept entries, not the removed ones.
+        for (const NotifEntry& e : g_notif_entries)
+            if (gone(e) && e.block) blocks.push_back(e.block);
+        g_notif_entries.erase(std::remove_if(g_notif_entries.begin(), g_notif_entries.end(), gone), g_notif_entries.end());
     }
     for (void* b : blocks) darwin_Block_release(b);
 }
