@@ -38,6 +38,7 @@ class PhysicalGamepad(
         private const val DEAD_ZONE = 0.12f
         /** Turning slower than this (rad/s) is a hand that holds still. */
         private const val GYRO_STILL = 0.03f
+        private const val AIM_HELD = 0.3f
 
         private fun hasPadSources(d: InputDevice): Boolean {
             val s = d.sources
@@ -202,9 +203,17 @@ class PhysicalGamepad(
 
     /**
      * Aiming by turning the console ([GyroAim], rad/s as the player sees them): added to the right stick. A game ignores
-     * a stick near its centre, so even a slow turn starts above that.
+     * a stick near its centre, so even a slow turn starts above that. [aimOnly]: it does so only while the left trigger,
+     * the aim of a game played with a controller, is held.
      */
-    fun gyro(yawRight: Float, pitchUp: Float, live: LiveSettings) {
+    fun gyro(yawRight: Float, pitchUp: Float, live: LiveSettings, aimOnly: Boolean) {
+        if (aimOnly && !keyLt && lt < AIM_HELD) {
+            if (gyroX == 0f && gyroY == 0f) return
+            gyroX = 0f
+            gyroY = 0f
+            send()
+            return
+        }
         val k = live.gyroSens / 100f / ControlsEngine.GYRO_FULL_RATE
         val x = yawRight * k * (if (live.gyroInvertX) -1f else 1f)
         val y = pitchUp * k * (if (live.gyroInvertY) -1f else 1f)

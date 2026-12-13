@@ -57,7 +57,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
     }
 
     private lateinit var appCtx: Context
-    private val title get() = if (Winter.on(appCtx)) tr("Winter", "Зима") else "Machlator"
+    private val title get() = if (Winter.on(appCtx)) "Winter" else "Machlator"
     private val gamesDir get() = File(appCtx.filesDir, "games")
 
     override fun onCreate(): Boolean {

@@ -20,15 +20,15 @@ import kotlin.math.max
  * up from the left as the shaders are built, how many are ready, and two ways out of the wait: A starts the game now
  * (what is built is kept), B goes back to the launcher. Drawn on a stage of 1600 x 900 like the launcher's screens.
  */
-class WinterLoading(ctx: Context, private val what: String, private val shadersOnly: Boolean) : LoadingView(ctx, "", null) {
+class WinterLoading(ctx: Context, private val what: String) : LoadingView(ctx, "", null) {
     /** A (true: cancel) was pressed; the runtime ends the warm-up after the shaders under way. */
     var onStop: (cancel: Boolean) -> Unit = {}
 
     private val night = picture("ui/night.jpg")
     private val dark = picture("ui/night0.jpg")
-    private val head = font("ui/fonts/head.ttf", 800, Typeface.BOLD)
-    private val body = font("ui/fonts/body.ttf", 500, Typeface.NORMAL)
-    private val bold = font("ui/fonts/body.ttf", 700, Typeface.BOLD)
+    private val head = Winter.font(ctx, "head", 800)
+    private val body = Winter.font(ctx, "body", 500)
+    private val bold = Winter.font(ctx, "body", 700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val src = Rect()
     private val dst = RectF()
@@ -51,11 +51,6 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
     private fun picture(name: String): Bitmap? = runCatching {
         context.assets.open(name).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) }
     }.getOrNull()
-
-    /** The launcher's own fonts are variable ones: the weight is an axis of the file. */
-    private fun font(name: String, weight: Int, style: Int): Typeface = runCatching {
-        Typeface.Builder(context.assets, name).setFontVariationSettings("'wght' $weight").setWeight(weight).build()
-    }.getOrNull() ?: Typeface.create("sans-serif-condensed", style)
 
     override fun set(stage: Int, done: Int, total: Int, secs: Long, heat: Int) {
         if (!ready) return
@@ -91,7 +86,7 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
     }
 
     private fun press(b: Int) {
-        if (!building || (b == 1 && shadersOnly)) return
+        if (!building) return
         stopped = b
         onStop(b == 2)
         invalidate()
@@ -176,7 +171,6 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
         val title = when {
             stopped == 2 -> tr("Stopping", "Останавливаем")
             stage == 1 || stage == 2 -> if (stopped == 1) tr("Starting the game", "Запускаем игру") else tr("Building shaders", "Собираем шейдеры")
-            shadersOnly && stage >= 3 -> tr("Done", "Готово")
             else -> tr("Starting the game", "Запускаем игру")
         }
         text(c, title.uppercase(), left, h - 150 * k, 84 * k, WHITE, head)
@@ -191,7 +185,7 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
         val top = h - 126 * k
         c.drawRect(left, top, right, top + 8 * k, paint)
         paint.color = GREEN
-        if (building || (stage >= 3 && shadersOnly)) c.drawRect(left, top, left + (right - left) * p, top + 8 * k, paint)
+        if (building) c.drawRect(left, top, left + (right - left) * p, top + 8 * k, paint)
         else {
             // No number to show: a block a quarter of the bar wide, there and back in 1.6 s.
             val t = (SystemClock.uptimeMillis() % 1600L) / 1600f
@@ -205,7 +199,7 @@ class WinterLoading(ctx: Context, private val what: String, private val shadersO
         keyB.setEmpty()
         if (building) {
             val next = key(c, "B", tr("Cancel", "Отмена"), right, h - 60 * k, k, keyB)
-            if (!shadersOnly) key(c, "A", tr("Skip and play", "Пропустить и играть"), next, h - 60 * k, k, keyA)
+            key(c, "A", tr("Skip and play", "Пропустить и играть"), next, h - 60 * k, k, keyA)
         }
     }
 

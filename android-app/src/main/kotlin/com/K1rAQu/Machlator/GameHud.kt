@@ -1,6 +1,8 @@
 package com.K1rAQu.Machlator
 
 import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -10,6 +12,30 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+
+/** What the card is drawn with: the app's own look here, another launcher's in a class of its own (WinterLook). */
+open class HudLook {
+    open val text: Int = Ui.TEXT
+    open val muted: Int = Ui.MUTED
+    open val fpsSize = 15f
+    open val rowSize = 12f
+    /** Left, top, right, bottom, dp. */
+    open val padding = floatArrayOf(11f, 6f, 11f, 7f)
+
+    open fun face(bold: Boolean): Typeface = if (bold) Ui.MEDIUM else Ui.REGULAR
+
+    open fun card(density: Float): Drawable = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), Ui.alpha(Ui.LINE, 0xCC), density, 12f * density)
+
+    open fun fps(fps: String, frameMs: String, generated: String): CharSequence {
+        val sb = SpannableStringBuilder(fps).append(" fps")
+        if (generated.isNotEmpty()) sb.append(" → ").append(generated)
+        val start = sb.length
+        sb.append("   ").append(frameMs)
+        sb.setSpan(ForegroundColorSpan(muted), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(android.text.style.RelativeSizeSpan(0.82f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
+    }
+}
 
 /**
  * The HUD over the game: one small card in the app's look (dark glass, a hairline, the system sans with digits of
@@ -24,7 +50,7 @@ import android.widget.TextView
  * about to throttle, shaders stubbed after GPU faults). GameActivity fills the rows; two of them show in every mode,
  * the HUD switched off included: the stub-shader warning and a message of the app itself (quitting, the exit code).
  */
-class GameHud(private val ctx: Context) {
+class GameHud(private val ctx: Context, private val look: HudLook = HudLook()) {
     private val density = ctx.resources.displayMetrics.density
     private fun dp(v: Float): Int = (v * density).toInt()
 
@@ -33,7 +59,7 @@ class GameHud(private val ctx: Context) {
     private fun row(size: Float, color: Int, bold: Boolean = false, mono: Boolean = false): TextView = TextView(ctx).apply {
         setTextColor(color)
         textSize = size
-        typeface = if (mono) Ui.MONO else if (bold) Ui.MEDIUM else Ui.REGULAR
+        typeface = if (mono) Ui.MONO else look.face(bold)
         if (!mono) fontFeatureSettings = "tnum"
         // A soft shadow keeps the text readable when the card itself is made nearly transparent.
         setShadowLayer(3f, 0f, 1f, 0xB0000000.toInt())
@@ -44,13 +70,13 @@ class GameHud(private val ctx: Context) {
     }
 
     /** Frames per second and the frame time: the one row of the compact mode. */
-    val fps: TextView = row(15f, Ui.TEXT, bold = true)
+    val fps: TextView = row(look.fpsSize, look.text, bold = true)
     /** The app's own word (quitting, the exit code, a PC that is no longer paired): shown in every mode. */
-    val message: TextView = row(13f, Ui.TEXT).apply { visibility = View.GONE }
+    val message: TextView = row(13f, look.text).apply { visibility = View.GONE }
     /** Shaders stubbed after GPU faults: shown in every mode. */
     val warning: TextView = row(12f, Ui.DANGER).apply { visibility = View.GONE }
-    val load: TextView = row(12f, Ui.MUTED)
-    val temps: TextView = row(12f, Ui.MUTED)
+    val load: TextView = row(look.rowSize, look.muted)
+    val temps: TextView = row(look.rowSize, look.muted)
     val pipe: TextView = row(11f, Ui.MUTED)
     val pipe2: TextView = row(11f, Ui.MUTED).apply { visibility = View.GONE }
     val fsr4: TextView = row(11f, Ui.MUTED).apply { visibility = View.GONE }
@@ -60,8 +86,8 @@ class GameHud(private val ctx: Context) {
 
     val root: LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), Ui.alpha(Ui.LINE, 0xCC), density, 12f * density)
-        setPadding(dp(11f), dp(6f), dp(11f), dp(7f))
+        background = look.card(density)
+        look.padding.let { (l, t, r, b) -> setPadding(dp(l), dp(t), dp(r), dp(b)) }
         for (v in listOf(fps, message, warning, load, temps, pipe, pipe2, fsr4, net) + log) addView(v)
     }
 
@@ -77,7 +103,7 @@ class GameHud(private val ctx: Context) {
             sb.append(value)
             // A value that brought its own colour keeps it; the rest of the value takes the text colour.
             if (value !is Spanned || value.getSpans(0, value.length, ForegroundColorSpan::class.java).isEmpty()) {
-                sb.setSpan(ForegroundColorSpan(Ui.TEXT), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(look.text), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
         return sb
@@ -90,13 +116,7 @@ class GameHud(private val ctx: Context) {
 
     /** The first row: "58.3 fps  17.2 ms", and "→ 116.6" when frame generation adds frames. */
     fun setFps(fpsText: String, frameMs: String, generated: String) {
-        val sb = SpannableStringBuilder(fpsText).append(" fps")
-        if (generated.isNotEmpty()) sb.append(" → ").append(generated)
-        val start = sb.length
-        sb.append("   ").append(frameMs)
-        sb.setSpan(ForegroundColorSpan(Ui.MUTED), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        sb.setSpan(android.text.style.RelativeSizeSpan(0.82f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        fps.text = sb
+        fps.text = look.fps(fpsText, frameMs, generated)
     }
 
     /**

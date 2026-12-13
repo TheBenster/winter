@@ -79,6 +79,12 @@ class ControlsView(ctx: Context) : View(ctx), ControlSink {
             wake()
         }
 
+    /** "Winter": no in-game panel, so no gear; the gyroscope works only while aiming. */
+    fun plain() {
+        engine.gear = false
+        engine.gyroWhileAiming = true
+    }
+
     /** The gear was tapped: GameActivity opens the settings panel. */
     var onGearTap: (() -> Unit)? = null
 

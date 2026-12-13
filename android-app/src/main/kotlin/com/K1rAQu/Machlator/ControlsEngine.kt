@@ -294,8 +294,12 @@ class ControlsEngine(private val sink: ControlSink) {
     fun stickRadius(it: Item): Float =
         if (it.isFloating) min(min(it.hw, it.hh), FLOAT_RADIUS_UNITS * unit) else min(it.hw, it.hh)
 
+    /** Off: there is no in-game panel for the gear to open. */
+    var gear = true
+
     /** Whether a control is on screen now. */
     fun shown(it: Item): Boolean {
+        if (!gear && it.el.bind == ControlElement.Bind.SETTINGS) return false
         if (it.el.isFixed) return true
         if (!enabled) return false
         if (it.isService) return true
@@ -989,11 +993,15 @@ class ControlsEngine(private val sink: ControlSink) {
     private var gyroX = 0f
     private var gyroY = 0f
 
+    /** The gyroscope works only while the game is told to aim (LT or the right mouse button), whatever the layout marks. */
+    var gyroWhileAiming = false
+
     private fun gyroToStick(): Boolean = gyroMode != GYRO_OFF && !isKbm
 
     private fun gyroActive(): Boolean {
         if (!enabled || gyroMode == GYRO_OFF || profile == null) return false
         if (isKbm && menuMode) return false
+        if (gyroWhileAiming) return (padRefs[PadButtons.LT] ?: 0) > 0 || (mouseRefs[1] ?: 0) > 0
         return gyroMode == GYRO_ALWAYS || items.any { it.el.gyro && (it.pressed || it.latched) }
     }
 

@@ -278,6 +278,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         GameLibrary.current?.let { MetalFxProbe.cached(File(GameLibrary.dataDir(this, it.id), "metalfx.txt")) }
     }
     private lateinit var settingsPanel: GameSettingsPanel
+    /** Started by "Winter", the launcher for The Long Dark alone. */
+    private val winter by lazy { Winter.on(this) }
     // The PSO compile screen has no game picture: its progress is the log, so the full HUD always shows there.
     private var psoWarmupOnly = false
     private val hudMode: Int get() = if (psoWarmupOnly) LiveSettings.HUD_FULL_LOG else live.hudMode
@@ -594,7 +596,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             val gb = 1024.0 * 1024.0 * 1024.0
             // The row is built only while it is on screen; the counters below stay current either way.
             if (hud.detailed) {
-                val loadText = hud.line(
+                val loadText = if (winter) hud.line("CPU" to "$cpuPct%", "GPU" to "$gpuPct%",
+                    tr("RAM", "ОЗУ", "ОЗП") to String.format(if (L10n.russian) Locale("ru") else Locale.US, tr("%.1f GB", "%.1f ГБ", "%.1f ГБ"), usedB / gb)) else hud.line(
                     "CPU" to "$cpuPct%",
                     // The busiest thread's share of one core: a game held back by one thread (its main or render
                     // thread at 100 %) shows a low total above.
@@ -744,6 +747,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
             if (turning) return
             loadingView.finish()
+            if (winter) hud.held = false
             reportGameState(loading = false)
             return
         }
@@ -1124,7 +1128,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
         // The HUD: one small card (GameHud) under the controls, so it never takes a touch. Its place, opacity and size
         // are the player's (applyHudMode).
-        hud = GameHud(this)
+        hud = GameHud(this, if (winter) WinterLook(this) else HudLook())
         hud.setFps("0.0", tr("— ms", "— мс", "— мс"), "")
         hud.load.text = hud.line("CPU" to "—", "GPU" to "—", tr("RAM", "ОЗУ", "ОЗП") to "—")
         hud.pipe.text = hud.line(tr("Pipelines", "Пайплайны", "Пайплайни") to "—")
@@ -1136,7 +1140,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // game's own start-up is a black screen that looks like a hang. Under the HUD (the warm-up run shows the log
         // there), over the game's surface.
         // It opens on the store's sign-in when the game has one; the shaders and the game follow.
-        loadingView = if (Winter.on(this)) WinterLoading(this, winterStartLine(), psoWarmupOnly).apply { onStop = ::stopWarmup }
+        loadingView = if (Winter.on(this)) WinterLoading(this, winterStartLine()).apply { onStop = ::stopWarmup }
             else LoadingView(this, GameLibrary.current?.name ?: "", GameLibrary.current?.let { GameLibrary.iconFile(this, it.id) },
             store = if (storeStepDone) "" else launchStore())
         // Nothing on it moves until the screen has turned and the start begins (settleScreen).
@@ -1156,6 +1160,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // gamepad, keyboard and mouse, or the player's own; ControlProfiles). Its gear opens the settings panel.
         controls = ControlStore.load(this)
         controlsView = ControlsView(this)
+        if (winter) controlsView.plain()
         controlsView.toGame = { x, y ->
             // The picture is the surface view (centred, its aspect kept): the touch as a fraction of it.
             val w = surfaceView.width.coerceAtLeast(1)
@@ -1167,7 +1172,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
         gyroAim = GyroAim(this) { yaw, pitch, dt ->
-            if (physicalConnected) physicalPad.gyro(yaw, pitch, live) else controlsView.gyro(yaw, pitch, dt)
+            if (physicalConnected) physicalPad.gyro(yaw, pitch, live, aimOnly = winter) else controlsView.gyro(yaw, pitch, dt)
         }
         applyPadSettings()
         controlsView.onGearTap = { openSettings() }
@@ -1204,9 +1209,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             mfxKnown = metalFx != null,
             mfxUpscaler = metalFx?.upscaler == true,
             mfxFrameGen = metalFx?.frameInterpolation == true,
-            winter = Winter.on(this),
         )
-        settingsPanel = GameSettingsPanel(
+        // Winter has everything on its own screens: the game is played without the panel.
+        if (!winter) settingsPanel = GameSettingsPanel(
             this,
             live,
             overlayFacts,
@@ -1224,7 +1229,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             },
             onFrameProbe = { label -> requestFrameProbe(label) },
         )
-        root.addView(
+        if (!winter) root.addView(
             settingsPanel.root,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
@@ -1234,6 +1239,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // A start that stands upright shows the loading picture alone (user, 2026-12-10): the on-screen controls and
         // the HUD are laid out for a screen on its side and come when it has turned (endTurn). The warm-up run never
         // turns and keeps its log card.
+        if (winter) hud.held = true  // the counter comes with the game's picture
         if (turnWhenReady && !psoWarmupOnly) {
             controlsView.visibility = View.INVISIBLE
             hud.held = true
@@ -1339,10 +1345,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * shaders stubbed after GPU faults is never shown without saying so.
      */
     private fun applyHudMode() {
-        if (psoWarmupOnly && Winter.on(this)) {  // its own screen shows the progress
-            hud.root.alpha = 0f
-            return
-        }
         // The warm-up run shows the log: its card is wide and stays at the top left.
         if (psoWarmupOnly) hud.apply(hudMode, GameHud.POS_TOP_LEFT, 100, 100)
         else hud.apply(hudMode, live.hudPos, live.hudOpacity, live.hudScale, live.hudPipelines)
@@ -1386,12 +1388,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     /**
      * The gyroscope is listened to only while aiming with it is on and the game is in front. With a real controller it
-     * moves the right stick, when it is on all the time (the buttons that switch it on are the on-screen ones).
+     * moves the right stick, when it is on all the time (the buttons that switch it on are the on-screen ones); in Winter
+     * whenever it is on: there it works only while aiming.
      */
     private fun applyGyro() {
         if (!::gyroAim.isInitialized) return
         val on = resumed && !psoWarmupOnly &&
-            if (physicalConnected) live.gyroMode == ControlsEngine.GYRO_ALWAYS else live.padEnabled && live.gyroMode != ControlsEngine.GYRO_OFF
+            if (physicalConnected) live.gyroMode == ControlsEngine.GYRO_ALWAYS || winter && live.gyroMode != ControlsEngine.GYRO_OFF
+            else live.padEnabled && live.gyroMode != ControlsEngine.GYRO_OFF
         if (on) gyroAim.start() else gyroAim.stop()
     }
 
@@ -1412,7 +1416,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private fun openSettings() {
         // Not over a start that still stands upright (a controller's button): the panel is made for a screen on its side.
-        if (turnWhenReady || turning) return
+        if (winter || turnWhenReady || turning) return
         if (::editor.isInitialized && editor.isShown) finishLayoutEditor()
         // Whatever was held on the controls is released: the panel takes the touches from here on.
         controlsView.reset()
@@ -1439,7 +1443,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     // ---- real controllers (USB / Bluetooth) ----
 
     private val physicalPad = PhysicalGamepad(onModeButton = {
-        if (settingsPanel.isShown) settingsPanel.hide() else openSettings()
+        if (::settingsPanel.isInitialized && settingsPanel.isShown) settingsPanel.hide() else openSettings()
     })
     private var physicalConnected = false
     private var physicalNames: List<String> = emptyList()

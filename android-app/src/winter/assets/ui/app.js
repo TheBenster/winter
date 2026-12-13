@@ -209,7 +209,7 @@ ${s.loading ? '' : `<div class="btns" style="margin-top: 40px">${btn('refresh', 
     return [BG.drv, page(T.settings, T.item.drv, `<div class="list" role="radiogroup" aria-label="${T.drv}">${rows}</div><div class="line" style="width: 560px; margin: 24px 0"></div>
 <button type="button" class="add" ${K('add', () => act('adddriver'))}>${PLUS}${T.addDrv}</button><p class="soft" style="margin-top: 20px; font-size: 24px">${T.fall}</p>`,
       `<h2>${T.sh}</h2><div class="huge"><span class="head ${ready() ? 'ok' : 'warn'}">${n.ready}</span><span class="pale thin">${!n.total || ready() ? T.sh_ok : T.sh_of(n.total)}</span></div>
-<p class="pale" style="min-height: 70px">${!n.total ? T.sh_none : ready() ? T.sh_now : T.sh_before}</p><div class="btns">${btn('build', 'mid hot', T.buildNow, () => act('build'), !n.total || ready())}${btn('clear', 'mid', T.clear, () => act('clear'), !n.ready)}</div>`,
+<p class="pale" style="min-height: 70px">${!n.total ? T.sh_none : ready() ? T.sh_now : T.sh_before}</p><div class="btns">${btn('clear', 'mid', T.clear, () => act('clear'), !n.ready)}</div>`,
       on ? key('X', T.del, () => ask(T.del_q, esc(on.name), T.del, () => act('deldriver', on.id), T.cancel)) : '')];
   },
   more() {

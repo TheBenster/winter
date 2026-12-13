@@ -37,9 +37,6 @@ private fun testCatalogue() {
     check(OverlaySection.GAME_GRAPHICS !in OverlayModel.sections(OTHER), "another game has no engine presets")
     eq(OverlayModel.sections(OTHER).first(), OverlaySection.GAME, "the panel opens on the game page")
     eq(OverlayModel.sections(OTHER).last(), OverlaySection.DEBUG, "debug is the last section")
-    // The launcher for The Long Dark alone offers what its own settings have, and no debug page.
-    eq(OverlayModel.sections(OverlayFacts(winter = true)), listOf(OverlaySection.GAME, OverlaySection.PICTURE, OverlaySection.PERFORMANCE,
-        OverlaySection.CONTROLS), "Winter's sections")
     // 2026-12-10: the way back and out are the rail's buttons, the HUD is on the game page, nothing is offered twice.
     val ids0 = OverlayModel.ITEMS.map { it.id }
     check("resume" !in ids0 && "quit" !in ids0, "back to the game and quit are rail buttons, not page items")

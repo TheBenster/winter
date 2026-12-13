@@ -3,6 +3,7 @@ package com.K1rAQu.Machlator
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -161,8 +162,8 @@ object Winter {
     fun driverId(ctx: Context): String = LogStorage.gamePrefs(ctx).getString(LogStorage.KEY_VK_DRIVER, "") ?: ""
     fun renderHeight(ctx: Context): Int = LogStorage.gamePrefs(ctx).getInt(LogStorage.KEY_RENDER_HEIGHT, 720)
 
-    /** What starts [part] of the game ("survival", "wm14", "wm5"), or only builds its shaders. */
-    fun startIntent(ctx: Context, entry: GameEntry, found: Found, part: String, shadersOnly: Boolean): Intent {
+    /** What starts [part] of the game ("survival", "wm14", "wm5"): its shaders are built first, then it runs. */
+    fun startIntent(ctx: Context, entry: GameEntry, found: Found, part: String): Intent {
         val app = when (part) { "wm14" -> found.wm14; "wm5" -> found.wm5; else -> null } ?: found.main
         val driver = DriverStore.find(ctx, driverId(ctx))
         val data = GameLibrary.dataDir(ctx, entry.id).apply { mkdirs() }
@@ -179,7 +180,7 @@ object Winter {
             .putExtra(GameActivity.EXTRA_EXE_PATH, app.executable?.absolutePath ?: "")
             .putExtra(GameActivity.EXTRA_DATA_DIR, data.absolutePath)
             .putExtra(GameActivity.EXTRA_LOG_PATH, log.absolutePath)
-            .putExtra(GameActivity.EXTRA_PSO_WARMUP_ONLY, shadersOnly)
+            .putExtra(GameActivity.EXTRA_PSO_WARMUP_ONLY, false)
             .putExtra(GameActivity.EXTRA_PSO_WARMUP, true)
             .putExtra(GameActivity.EXTRA_RENDER_WIDTH, w)
             .putExtra(GameActivity.EXTRA_RENDER_HEIGHT, h)
@@ -204,6 +205,11 @@ object Winter {
         logs.drop(KEEP_LOGS).forEach { it.delete() }
         return logs.firstOrNull()
     }
+
+    /** The launcher's own fonts ("head", "body") are variable ones: the weight is an axis of the file. */
+    fun font(ctx: Context, name: String, weight: Int): Typeface = runCatching {
+        Typeface.Builder(ctx.assets, "ui/fonts/$name.ttf").setFontVariationSettings("'wght' $weight").setWeight(weight).build()
+    }.getOrNull() ?: Typeface.create("sans-serif-condensed", if (weight >= 700) Typeface.BOLD else Typeface.NORMAL)
 
     fun partName(part: String?): String = when (part) {
         "wm14" -> "Wintermute 1–4"

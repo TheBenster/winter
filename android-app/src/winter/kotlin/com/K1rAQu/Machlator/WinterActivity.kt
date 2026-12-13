@@ -262,7 +262,7 @@ class WinterActivity : Activity() {
             put("drv", Winter.driverId(this@WinterActivity).takeIf { id -> drivers.any { it.id == id } } ?: "")
             put("gpu", gpu)
             put("sh", JSONObject().put("total", shaders.first).put("ready", shaders.second))
-            put("ctl", JSONObject().put("pad", live.padEnabled).put("gyro", live.gyroMode == ControlsEngine.GYRO_ALWAYS).put("buzz", live.rumble))
+            put("ctl", JSONObject().put("pad", live.padEnabled).put("gyro", live.gyroMode != ControlsEngine.GYRO_OFF).put("buzz", live.rumble))
             put("saves", saves)
             put("log", log != null)
             put("licences", JSONArray(licences))
@@ -385,8 +385,7 @@ class WinterActivity : Activity() {
             "ready" -> { ready = true; if (looked) push() }
             "quit" -> finishAndRemoveTask()
             "lang" -> { L10n.set(this, v as String); push() }
-            "play" -> play(v as String, false)
-            "build" -> play("survival", true)
+            "play" -> play(v as String)
             "folder" -> withAccess { pickFolder(PICK_GAME) }
             "anyway" -> found?.let { Winter.accept(this, mark(it.main)); push() }
             // ---- Steam
@@ -412,7 +411,7 @@ class WinterActivity : Activity() {
             "toggle" -> LiveSettings.load(this).let { s ->
                 when (v) {
                     "pad" -> s.padEnabled = !s.padEnabled
-                    "gyro" -> s.gyroMode = if (s.gyroMode == ControlsEngine.GYRO_ALWAYS) ControlsEngine.GYRO_OFF else ControlsEngine.GYRO_ALWAYS
+                    "gyro" -> s.gyroMode = if (s.gyroMode == ControlsEngine.GYRO_OFF) ControlsEngine.GYRO_MARKED else ControlsEngine.GYRO_OFF
                     "buzz" -> s.rumble = !s.rumble
                 }
                 s.save(this)
@@ -471,7 +470,7 @@ class WinterActivity : Activity() {
 
     private var starting = false  // a start is on its way: a second press does nothing
 
-    private fun play(part: String, shadersOnly: Boolean) {
+    private fun play(part: String) {
         if (GameRemoval.gameRunning(this)) {
             startActivity(Intent(this, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             return
@@ -482,7 +481,7 @@ class WinterActivity : Activity() {
         if (!f.main.appDir.isDirectory) { look(); return }
         starting = true
         StoreJob.pauseForGame(this)
-        startActivity(Winter.startIntent(this, e, f, part, shadersOnly))
+        startActivity(Winter.startIntent(this, e, f, part))
         @Suppress("DEPRECATION")  // acts on the start just made, on every Android version
         overridePendingTransition(0, 0)
     }
@@ -493,7 +492,7 @@ class WinterActivity : Activity() {
     private fun withAccess(then: () -> Unit) {
         if (Environment.isExternalStorageManager()) return then()
         afterAccess = then
-        ask("access", tr("Access to files", "Доступ к файлам"), tr("Turn it on for Winter in the settings.", "Включите его для «Зимы» в настройках."),
+        ask("access", tr("Access to files", "Доступ к файлам"), tr("Turn it on for Winter in the settings.", "Включите его для Winter в настройках."),
             tr("Open settings", "Открыть настройки"))
     }
 
