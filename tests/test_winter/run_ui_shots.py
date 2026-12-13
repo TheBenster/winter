@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the screens of "Winter" (android-app/src/winter/assets/ui) in headless Edge / Chrome with a stand-in for the
+"""Draws the screens of "Winter" (android-app/src/main/assets/ui) in headless Edge / Chrome with a stand-in for the
 app (mock.js) and puts them on sheets: work/test_winter/sheet-<lang>.jpg. `python run_ui_shots.py [lang] [screen ...]`"""
 import os
 import shutil
@@ -22,7 +22,7 @@ def main() -> int:
     out = ROOT / "work" / "test_winter"
     ui = out / "ui"
     shutil.rmtree(ui, ignore_errors=True)
-    shutil.copytree(ROOT / "android-app" / "src" / "winter" / "assets" / "ui", ui)
+    shutil.copytree(ROOT / "android-app" / "src" / "main" / "assets" / "ui", ui)
     shutil.copy(Path(__file__).with_name("mock.js"), ui)
     browser = next(b for b in BROWSERS if Path(b).exists())
     shots = []

@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""PC test of the on-screen controls: layout files, built-in layouts, the editor's undo and snapping, touch handling.
+"""PC test of the on-screen controller: its layout, buttons, sticks, d-pad, the eye and the gyroscope.
 
-Compiles the two Android-free sources of the controls (ControlModel.kt: the layout as data, its JSON and the reading of
-older versions; ControlsEngine.kt: what fingers do) with tests/test_controls/ControlsTest.kt and runs them on this
-machine's JVM. Run it after any change of those two files.
+Compiles the Android-free PadEngine.kt with tests/test_controls/ControlsTest.kt and runs them on this machine's JVM.
 
 Usage: python tests/test_controls/run_controls_test.py [--compile-app]
   --compile-app   also compile every Kotlin source of the app against the Android platform jar, the way
-                  tools/build_apk.py does (step 2), and stop there: no dex, no APK, no new version. A check that the
-                  launcher and the game screen still build after a change of the controls.
+                  tools/build_apk.py does (step 2), and stop there: no dex, no APK, no new version.
 Outputs go to work/test_controls/ (ignored by git).
 """
 import argparse
@@ -25,7 +22,7 @@ import toolchain  # noqa: E402
 
 WORK = ROOT / "work" / "test_controls"
 KT = ROOT / "android-app" / "src" / "main" / "kotlin" / "com" / "K1rAQu" / "Machlator"
-SOURCES = [KT / "ControlModel.kt", KT / "ControlsEngine.kt", Path(__file__).resolve().parent / "ControlsTest.kt"]
+SOURCES = [KT / "PadEngine.kt", Path(__file__).resolve().parent / "ControlsTest.kt"]
 
 
 def compile_app(tc: toolchain.Toolchain) -> None:
@@ -57,7 +54,7 @@ def main() -> int:
     print(">>", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, env=tc.env())
     java = Path(tc.env()["JAVA_HOME"]) / "bin" / ("java.exe" if sys.platform == "win32" else "java")
-    run = [str(java), "-cp", f"{jar}{os.pathsep}{tc.kotlin_stdlib}", "com.K1rAQu.Machlator.ControlsTestKt"]
+    run = [str(java), "-cp", f"{jar}{os.pathsep}{tc.kotlin_stdlib}", "ControlsTestKt"]
     print(">>", " ".join(run), flush=True)
     code = subprocess.run(run).returncode
     if code != 0:

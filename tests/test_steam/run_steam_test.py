@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""PC probe of the launcher's Steam session (SteamSession.kt, branch experimental/steam). Talks to the real Steam network.
+"""PC probe of the launcher's Steam session (SteamSession.kt). Talks to the real Steam network.
 
 Usage: python tests/test_steam/run_steam_test.py [app id ...]     anonymous: what Steam says about those apps
        python tests/test_steam/run_steam_test.py qr               sign in with a QR code, list the account's mac games
-       python tests/test_steam/run_steam_test.py gog [id ...]     GOG without an account: Mac builds read and laid out
        python tests/test_steam/run_steam_test.py kill             a download whose process is killed, continued by another
        python tests/test_steam/run_steam_test.py download         the downloader on a free depot (about 120 MB), with a
                                                                   stop and damage in the middle
@@ -23,8 +22,8 @@ import toolchain  # noqa: E402
 
 KT = ROOT / "android-app" / "src" / "main" / "kotlin" / "com" / "K1rAQu" / "Machlator"
 HERE = Path(__file__).resolve().parent
-# Stray, Lies of P, Control, Cyberpunk 2077: the games this project has run or unpacked.
-DEFAULT_APPS = ["1332010", "1627720", "870780", "1091500"]
+# The Long Dark.
+DEFAULT_APPS = ["305620"]
 
 
 def main() -> int:
@@ -39,8 +38,8 @@ def main() -> int:
     argfile = work / "kotlinc.args"
     argfile.write_text('-classpath "' + libs.replace("\\", "\\\\") + '"\n', encoding="utf-8")
     cmd = [str(tc.kotlinc), "-jvm-target", "17", "-nowarn", f"@{argfile}", "-d", str(jar),
-           str(KT / "SteamSession.kt"), str(KT / "QrCode.kt"), str(KT / "SteamDownload.kt"), str(KT / "StoreDownload.kt"), str(KT / "StoragePaths.kt"), str(KT / "GogSession.kt"), str(HERE / "GogTest.kt"),
-           *[str(KT / n) for n in ("Plist.kt", "MacBundle.kt", "LaunchScript.kt", "Lzfse.kt", "DmgImage.kt", "ApfsVolume.kt", "ImageFs.kt")],
+           *[str(KT / n) for n in ("SteamSession.kt", "QrCode.kt", "SteamDownload.kt", "StoreDownload.kt", "StoragePaths.kt",
+                                   "Plist.kt", "MacBundle.kt", "BundleLinks.kt")],
            str(HERE / "SteamProbe.kt"), str(HERE / "QrTest.kt"), str(HERE / "SteamDownloadTest.kt")]
     print(">> compiling SteamSession.kt and the probe", flush=True)
     subprocess.run(cmd, check=True, env=tc.env())
@@ -54,15 +53,6 @@ def main() -> int:
         return subprocess.run([str(java), "-cp", f"{jar}{sep}{libs}", "SteamDownloadTestKt", str(folder)]).returncode
     if args[0] == "kill":
         return kill_test(java, f"{jar}{sep}{libs}", work / "kill")
-    if args[0] == "gog":
-        folder = work / "gog"
-        if folder.exists():
-            shutil.rmtree(folder)
-        folder.mkdir()
-        # Cyberpunk 2077, Hollow Knight, The Witcher: Enhanced Edition - public descriptions of their Mac builds.
-        ids = args[1:] or ["1423049311", "1308320804", "1207658924"]
-        # The heap of a phone's app (growth limit 256 MB): GOG's chunks of 20 MB must get by with it.
-        return subprocess.run([str(java), "-Xmx256m", "-cp", f"{jar}{sep}{libs}", "GogTestKt", str(folder), *ids], cwd=ROOT).returncode
     if args[0] == "qr":
         args = ["qr", str(work / "qr.txt")]
     else:
@@ -102,7 +92,7 @@ def kill_test(java: Path, classpath: str, folder: Path) -> int:
 
 def qr_test(java: Path, classpath: str, work: Path) -> int:
     """Draws codes with the launcher's encoder and reads them back with OpenCV's decoder (skipped without OpenCV)."""
-    texts = ["https://s.team/q/1/1234567890123456789", "A", "Machlator " * 9, "x" * 106]
+    texts = ["https://s.team/q/1/1234567890123456789", "A", "The Long Dark " * 6, "x" * 106]
     if subprocess.run([str(java), "-cp", classpath, "QrTestKt", str(work), *texts]).returncode:
         return 1
     try:

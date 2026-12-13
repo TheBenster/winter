@@ -1,9 +1,8 @@
-// PC test of the launcher's bundle readers (android-app/.../Plist.kt, MacBundle.kt) over the real game bundles on
-// the developer's machine. Run by tests/test_library/run_library_test.py; the game folders are only read.
-//
-// Arguments: <folder with generated plists> then one "<expectation name>=<path to the .app>" per game that exists.
+// PC test of what the launcher reads from a macOS bundle, without Android classes: property lists (Plist.kt), the
+// bundle and its executable's processors (MacBundle.kt), and the copies made in place of symbolic links (BundleLinks.kt).
+// Run by tests/test_library/run_library_test.py <folder with the generated lists>; no game file is needed.
 
-import com.K1rAQu.Machlator.Icns
+import com.K1rAQu.Machlator.BundleLinks
 import com.K1rAQu.Machlator.MacBundles
 import com.K1rAQu.Machlator.MachO
 import com.K1rAQu.Machlator.Plist
@@ -23,79 +22,10 @@ private fun check(what: String, ok: Boolean, detail: String = "") {
 
 private fun <T> eq(what: String, got: T, want: T) = check(what, got == want, "got '$got', want '$want'")
 
-private class Expect(
-    val bundleId: String, val name: String, val exe: String, val version: String, val icon: String, val iconSide: Int,
-    val engine: String, val store: String,
-)
-
-// Checked against the bundles on 2026-12-05 (PLAN.md, "Реальные данные трёх игр").
-private val EXPECT = mapOf(
-    "cp2077" to Expect("com.cdprojektred.cyberpunk.gog", "Cyberpunk 2077: Ultimate", "Cyberpunk2077", "2.5.0",
-        "AppIcon.icns", 256, "REDengine 4", "GOG"),
-    "lop" to Expect("com.neowiz.game.lop", "Lies of P", "LiesofP", "1.5.0", "LOP.icns", 512, "UE 4.27", "Steam"),
-    // No CFBundleDisplayName, and CFBundleName repeats the executable's name: the .app's name is the title.
-    "stray" to Expect("com.annapurnainteractive.Stray", "Stray", "Stray-Mac-Shipping", "1.5", "Stray.icns",
-        512, "UE 4.27", ""),
-)
-
 private fun be32(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
 
-private fun testGame(key: String, app: File) {
-    val e = EXPECT.getValue(key)
-    println("-- $key: $app")
-    val b = MacBundles.inspect(app)
-    check("$key: bundle read", b != null)
-    if (b == null) return
-    eq("$key: bundle id", b.bundleId, e.bundleId)
-    eq("$key: name", b.name, e.name)
-    eq("$key: executable", b.executable?.name, e.exe)
-    eq("$key: version", b.version, e.version)
-    eq("$key: icon file", b.iconFile?.name, e.icon)
-    eq("$key: architecture", b.arch.describe(), "arm64")
-    eq("$key: problem", b.problem, null)
-    eq("$key: engine", b.engine, e.engine)
-    eq("$key: store", b.store, e.store)
-    eq("$key: data root", b.dataRoot, app.absoluteFile.parentFile)
-    val pic = b.iconFile?.let { Icns.bestPng(it.readBytes()) }
-    check("$key: icon has a PNG", pic != null)
-    if (pic != null) {
-        eq("$key: icon size", maxOf(pic.width, pic.height), e.iconSide)
-        check("$key: icon is a PNG file", pic.png.size > 8 && pic.png[1] == 'P'.code.toByte() && pic.png[2] == 'N'.code.toByte())
-        // A smaller limit picks a smaller picture, never nothing.
-        val small = Icns.bestPng(b.iconFile.readBytes(), 128)
-        check("$key: icon at most 128 px", small != null && maxOf(small.width, small.height) <= 128)
-    }
-    // The scan finds the bundle from the folder above it and from the bundle folder itself, and nothing inside it.
-    val parent = app.absoluteFile.parentFile
-    val found = MacBundles.scan(parent, 1)
-    check("$key: found by a scan of ${parent.name}", found.any { it.appDir == app.absoluteFile },
-        found.joinToString { it.appDir.name })
-    eq("$key: a scan of the .app itself", MacBundles.scan(app).map { it.bundleId }, listOf(e.bundleId))
-    // Case-insensitive lookup of the bundle's own folders.
-    check("$key: Contents found in another case", MacBundles.child(app, "CONTENTS")?.isDirectory == true)
-}
-
 private fun testGeneratedPlists(dir: File) {
-    println("-- generated plists: $dir")
-    // Each real Info.plist as XML and as the binary form Python's plistlib wrote from it: the same dictionary.
-    val pairs = dir.listFiles { f -> f.name.endsWith(".xml.plist") }.orEmpty()
-    for (xml in pairs) {
-        val bin = File(dir, xml.name.replace(".xml.plist", ".bin.plist"))
-        val a = Plist.parseDict(xml.readBytes())
-        val b = Plist.parseDict(bin.readBytes())
-        check("${xml.name}: binary form recognised", Plist.isBinary(bin.readBytes()))
-        eq("${xml.name}: same keys in XML and binary", b.keys.sorted(), a.keys.sorted())
-        for (k in a.keys) {
-            val va = a[k]
-            val vb = b[k]
-            if (va is String || va is Boolean || va is Long) eq("${xml.name}: $k", vb, va)
-            if (va is List<*>) eq("${xml.name}: $k (array size)", (vb as? List<*>)?.size, va.size)
-            if (va is Map<*, *>) eq("${xml.name}: $k (dict keys)", (vb as? Map<*, *>)?.keys?.map { it.toString() }?.sorted(),
-                va.keys.map { it.toString() }.sorted())
-        }
-    }
-    check("at least one real plist pair", pairs.isNotEmpty() || !File(dir, "expect_real").exists())
-
+    println("-- property lists")
     // Synthetic: every value type, a non-ASCII string (UTF-16 in the binary form), long strings and many keys.
     for (form in listOf("xml", "bin")) {
         val d = Plist.parseDict(File(dir, "synthetic.$form.plist").readBytes())
@@ -157,124 +87,79 @@ private fun testMachO() {
     check("an empty file is not Mach-O", !MachO.probe(ByteArray(4096), 0).isMachO)
 }
 
-// A thin arm64 Mach-O header of the given file type (2 = MH_EXECUTE, 6 = MH_DYLIB), padded.
-private fun thinArm64(fileType: Int): ByteArray {
-    fun le32(v: Int) = byteArrayOf(v.toByte(), (v ushr 8).toByte(), (v ushr 16).toByte(), (v ushr 24).toByte())
-    return le32(0xFEEDFACF.toInt()) + le32(MachO.CPU_ARM64) + le32(0) + le32(fileType) + ByteArray(64)
-}
-
-// Aspyr's Game Guide (Civilization VI): CFBundleExecutable is a launcher that execv()s GameGuide's play executable.
-private fun testGameGuide(tmp: File) {
-    println("-- Game Guide launcher (synthetic bundle)")
+/** A bundle laid out as The Long Dark's: a Unity player whose Steam library is a plug-in. */
+private fun testBundle(tmp: File) {
+    println("-- a bundle")
     tmp.deleteRecursively()
-    val app = File(tmp, "Civ6.app")
-    val macos = File(app, "Contents/MacOS").apply { mkdirs() }
-    fun plist(guide: String) = File(app, "Contents/Info.plist").writeText(
+    val app = File(tmp, "The Long Dark/tld.app")
+    val exe = File(app, "Contents/MacOS/The Long Dark").apply { parentFile.mkdirs() }
+    val arm = byteArrayOf(0xCF.toByte(), 0xFA.toByte(), 0xED.toByte(), 0xFE.toByte(), 0x0C, 0, 0, 1) + ByteArray(64)
+    exe.writeBytes(arm)
+    fun plist(version: String, extra: String = "") = File(app, "Contents/Info.plist").writeText(
         """<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
-        <key>CFBundleExecutable</key><string>Civ6_Exe</string><key>CFBundleIdentifier</key><string>com.aspyr.civ6.steam</string>
-        $guide</dict></plist>""")
-    plist("""<key>GameGuide</key><dict><key>AppStorePlayExecutable</key><string>/Contents/MacOS/Civ6_Exe_Child</string>
-        <key>SteamDefaultPlayExecutable</key><string>/Contents/MacOS/Civ6_Exe_Child</string></dict>""")
-    File(macos, "Civ6_Exe").writeBytes(thinArm64(MachO.MH_EXECUTE))
-    // Universal x86_64 + arm64, the arm64 slice at 0x1000.
-    val fat = be32(0xCAFEBABE.toInt()) + be32(2) +
-        be32(MachO.CPU_X86_64) + be32(3) + be32(0x800) + be32(80) + be32(12) +
-        be32(MachO.CPU_ARM64) + be32(0) + be32(0x1000) + be32(80) + be32(12)
-    File(macos, "Civ6_Exe_Child").writeBytes(fat + ByteArray(0x1000 - fat.size) + thinArm64(MachO.MH_EXECUTE))
-    File(macos, "libtbb.dylib").writeBytes(thinArm64(6))
-    File(macos, "GameCore_XP2.dll").writeBytes(thinArm64(6))
-    eq("arm64 file type of a universal executable", MachO.arm64FileType(File(macos, "Civ6_Exe_Child")), MachO.MH_EXECUTE)
-    eq("arm64 file type of a dylib", MachO.arm64FileType(File(macos, "libtbb.dylib")), 6)
+        <key>CFBundleExecutable</key><string>The Long Dark</string><key>CFBundleIdentifier</key><string>com.test.tld</string>
+        <key>CFBundleShortVersionString</key><string>$version</string>$extra</dict></plist>""")
+    plist("2.61")
     val b = MacBundles.inspect(app)
-    eq("Game Guide: the game's executable", b?.executable?.name, "Civ6_Exe_Child")
-    eq("Game Guide: problem", b?.problem, null)
-    eq("Game Guide: launcher", MacBundles.gameGuideLauncher(app)?.name, "Civ6_Exe")
-    eq("Game Guide: what can be started (no launcher, no libraries)", MacBundles.launchTargets(app).map { it.file.name },
-        listOf("Civ6_Exe_Child"))
-    // The play executable missing: the bundle's own executable, as before.
-    File(macos, "Civ6_Exe_Child").delete()
-    eq("Game Guide without its play executable", MacBundles.inspect(app)?.executable?.name, "Civ6_Exe")
-    eq("no launcher then", MacBundles.gameGuideLauncher(app), null)
-    // No GameGuide dictionary: CFBundleExecutable; libraries are still not offered.
-    File(macos, "Other").writeBytes(thinArm64(MachO.MH_EXECUTE))
-    plist("")
-    eq("no Game Guide", MacBundles.inspect(app)?.executable?.name, "Civ6_Exe")
-    eq("no Game Guide: what can be started", MacBundles.launchTargets(app).map { it.file.name }, listOf("Civ6_Exe", "Other"))
+    eq("bundle id", b?.bundleId, "com.test.tld")
+    eq("version", b?.version, "2.61")
+    eq("executable", b?.executable?.name, "The Long Dark")
+    eq("processors", b?.arch?.describe(), "arm64")
+    eq("the .app's name when the list has none", b?.name, "tld")
+    eq("no store", b?.store, "")
+    plist("2.61", "<key>CFBundleName</key><string>TLD</string>")
+    eq("the list's name", MacBundles.inspect(app)?.name, "TLD")
+    File(app, "Contents/PlugIns/steam_api.bundle").mkdirs()
+    eq("Steam by its plug-in", MacBundles.inspect(app)?.store, "Steam")
+    check("Contents found in another case", MacBundles.child(app, "CONTENTS")?.isDirectory == true)
+
+    // Found from the folder above, from itself and with another bundle beside it; nothing inside a bundle is taken.
+    File(app, "Contents/Resources/inner.app/Contents").mkdirs()
+    File(app, "Contents/Info.plist").copyTo(File(app, "Contents/Resources/inner.app/Contents/Info.plist"))
+    eq("found from the folder above", MacBundles.scan(tmp).map { it.appDir }, listOf(app.absoluteFile))
+    eq("found from itself", MacBundles.scan(app).map { it.appDir }, listOf(app.absoluteFile))
+    val part = File(tmp, "The Long Dark/tld_dlc/wintermute/tld.app/Contents").apply { mkdirs() }
+    File(app, "Contents/Info.plist").copyTo(File(part, "Info.plist"))
+    eq("both parts found", MacBundles.scan(tmp).size, 2)
+
+    exe.delete()
+    eq("no executable", MacBundles.inspect(app)?.executable, null)
+    File(app, "Contents/Info.plist").writeText("hello")
+    eq("a broken list is no bundle", MacBundles.inspect(app), null)
     tmp.deleteRecursively()
 }
 
-// Valheim (Steam): CFBundleExecutable "load" execl()s a program of the bundle Contents/Game/valheim.app.
-private fun testStubLauncher(tmp: File) {
-    println("-- stub launcher (synthetic bundle)")
+/** A framework's links on a disk that has none: copies of what they point at. */
+private fun testLinks(tmp: File) {
+    println("-- links")
     tmp.deleteRecursively()
-    val app = File(tmp, "valheim_Steam.app")
-    val inner = File(app, "Contents/Game/valheim.app")
-    fun plist(dir: File, exe: String, id: String, extra: String = "") = File(dir, "Contents/Info.plist").writeText(
-        """<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>$exe</string>
-        <key>CFBundleIdentifier</key><string>$id</string>$extra</dict></plist>""")
-    val load = File(app, "Contents/MacOS/load").apply { parentFile.mkdirs() }
-    val game = File(inner, "Contents/MacOS/Valheim").apply { parentFile.mkdirs() }
-    File(inner, "Contents/Frameworks").mkdirs()
-    File(inner, "Contents/Frameworks/UnityPlayer.dylib").writeBytes(thinArm64(6))
-    File(inner, "Contents/Frameworks/libsteam_api.dylib").writeBytes(thinArm64(6))
-    plist(app, "load", "com.coffeestain.valheim-steam")
-    plist(inner, "Valheim", "com.test.valheim", "<key>CFBundleGetInfoString</key><string>Unity Player version 6000.0.61f1 (abc).</string>")
-    game.writeBytes(thinArm64(MachO.MH_EXECUTE))
-    fun launcher(vararg strings: String) = load.writeBytes(thinArm64(MachO.MH_EXECUTE) +
-        strings.joinToString("\u0000", "\u0000", "\u0000").toByteArray(Charsets.ISO_8859_1))
-    fun exe() = MacBundles.inspect(app)?.executable?.absoluteFile
-
-    launcher("xattr -cr '%s/../Game'", "%s/../Game/valheim.app/Contents/MacOS/Valheim", "_execl", "_system")
-    val b = MacBundles.inspect(app)
-    eq("stub: the game's executable", b?.executable?.absoluteFile, game.absoluteFile)
-    eq("stub: the outer bundle stays the game's", b?.bundleId, "com.coffeestain.valheim-steam")
-    eq("stub: app dir", b?.appDir, app.absoluteFile)
-    eq("stub: problem", b?.problem, null)
-    eq("stub: engine of the nested bundle", b?.engine, "Unity 6000.0.61f1")
-    eq("stub: store of the nested bundle", b?.store, "Steam")
-    eq("stub: one thing to start", MacBundles.launchTargets(app).map { it.file to it.main }, listOf(game.absoluteFile to true))
-    launcher("%s/VALHEIM.app/Contents/MacOS/%s", "_execv")
-    eq("stub: another case, the name a format", exe(), game.absoluteFile)
-    // Not such a launcher: the bundle's own executable, as before.
-    launcher("%s/../Game/valheim.app/Contents/MacOS/Valheim", "_system")
-    eq("no exec import", exe(), load.absoluteFile)
-    launcher("%s/../Game/other.app/Contents/MacOS/Valheim", "_execl")
-    eq("the named bundle is missing", exe(), load.absoluteFile)
-    launcher("%s/../Game/valheim.app/Contents/MacOS/CrashReporter", "_execl")
-    File(game.parentFile, "CrashReporter").writeBytes(thinArm64(MachO.MH_EXECUTE))
-    eq("a tool is not the game", exe(), load.absoluteFile)
-    launcher("%s/../Game/valheim.app/Contents/MacOS/Valheim", "_execl", "x".repeat(1 shl 20))
-    eq("a large executable is a game, not a launcher", exe(), load.absoluteFile)
-    // The program it starts has no arm64 code: the reason names that program.
-    launcher("%s/../Game/valheim.app/Contents/MacOS/Valheim", "_execl")
-    game.writeBytes(byteArrayOf(0xCF.toByte(), 0xFA.toByte(), 0xED.toByte(), 0xFE.toByte(), 0x07, 0, 0, 1) + ByteArray(64))
-    check("x86_64 only: the problem says so", MacBundles.inspect(app)?.problem?.contains("x86_64 only") == true)
+    fun file(path: String, size: Long) = BundleLinks.Item(path, false, size)
+    fun dir(path: String) = BundleLinks.Item(path, true, 0)
+    fun link(path: String, to: String) = BundleLinks.Item(path, false, 0, to)
+    val items = listOf(dir("F.framework"), dir("F.framework/Versions"), dir("F.framework/Versions/A"), dir("F.framework/Versions/A/Resources"),
+        file("F.framework/Versions/A/F", 5), file("F.framework/Versions/A/Resources/r.txt", 3),
+        link("F.framework/Versions/Current", "A"), link("F.framework/F", "Versions/Current/F"), link("F.framework/Resources", "Versions/Current/Resources"),
+        link("bad1", "/etc/hosts"), link("bad2", "../../x"), link("bad3", "nothing"), link("F.framework/loop", "."))
+    val r = BundleLinks.resolve(items)
+    eq("links followed", r.links.associate { it.path to it.target }, mapOf("F.framework/F" to "F.framework/Versions/A/F",
+        "F.framework/Resources" to "F.framework/Versions/A/Resources", "F.framework/Versions/Current" to "F.framework/Versions/A"))
+    eq("links refused", r.skipped.size, 4)
+    eq("bytes of the copies", r.bytes, 5L + 3L + 8L)
+    File(tmp, "F.framework/Versions/A/Resources").mkdirs()
+    File(tmp, "F.framework/Versions/A/F").writeText("12345")
+    File(tmp, "F.framework/Versions/A/Resources/r.txt").writeText("abc")
+    repeat(2) { eq("copies made, run ${it + 1}", BundleLinks.materialize(tmp, r.links), emptyList<String>()) }
+    eq("a file's copy", File(tmp, "F.framework/F").readText(), "12345")
+    eq("a folder's copy", File(tmp, "F.framework/Versions/Current/Resources/r.txt").readText(), "abc")
     tmp.deleteRecursively()
-}
-
-private fun testIcns() {
-    println("-- icns")
-    check("not an icns", Icns.bestPng("hello, this is not an icon".toByteArray()) == null)
-    // "icns" with a chunk whose length runs past the end: no picture, no exception.
-    val bad = "icns".toByteArray() + be32(100) + "ic07".toByteArray() + be32(1 shl 20) + ByteArray(40)
-    check("icns with a chunk past the end", Icns.bestPng(bad) == null)
-    val zero = "icns".toByteArray() + be32(16) + "ic07".toByteArray() + be32(0)
-    check("icns with a zero-length chunk ends", Icns.bestPng(zero) == null)
 }
 
 fun main(args: Array<String>) {
-    val generated = File(args[0])
+    val work = File(args[0])
     testMachO()
-    testIcns()
-    testGeneratedPlists(generated)
-    testGameGuide(File(generated, "gameguide"))
-    testStubLauncher(File(generated, "stub"))
-    var games = 0
-    for (arg in args.drop(1)) {
-        val (key, path) = arg.split("=", limit = 2)
-        testGame(key, File(path))
-        games++
-    }
-    println("\n$checks checks, $failures failed, $games of ${EXPECT.size} game bundles read")
+    testGeneratedPlists(work)
+    testBundle(File(work, "bundle"))
+    testLinks(File(work, "links"))
+    println("\n$checks checks, $failures failed")
     exitProcess(if (failures == 0) 0 else 1)
 }
