@@ -234,6 +234,9 @@ class WinterActivity : Activity() {
         return JSONObject().apply {
             put("ver", packageManager.getPackageInfo(packageName, 0).versionName)
             put("lang", if (L10n.russian) "ru" else "en")
+            put("hands", InputDevice.getDeviceIds().any { id ->
+                InputDevice.getDevice(id)?.let { !it.isVirtual && it.supportsSource(InputDevice.SOURCE_GAMEPAD) } == true
+            })
             put("running", running)
             put("seek", seeking)
             put("away", shortPath(away))

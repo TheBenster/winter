@@ -84,6 +84,8 @@ function route() {
 }
 let held = false, waiting = false;  // a finger is down: what it presses must not be drawn anew under it
 function ui(state) {
+  // With a controller at hand the choice is shown from the start, until the screen is touched.
+  if (!S && state.hands) padMode = true;
   S = state;
   T = TEXT[S.lang] || TEXT.en;
   document.documentElement.lang = S.lang;
@@ -100,11 +102,11 @@ function ev(name, v) {
     toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4200);
   }
   if (name === 'go') go(v);
-  if (name === 'ask') ask(v.title, v.text, v.yes, () => act(v.act, true), T.cancel, () => act(v.act, false));
+  if (name === 'ask') ask(v.title, v.text, v.yes, () => act(v.act, true), T.cancel, () => act(v.act, false), v.act === 'access' ? 'yes' : 'no');
   if (name === 'metered') ask(T.net_q, T.net_t, T.net_yes, () => act('metered', true), T.net_no, () => act('metered', false));
   if (name === 'licence') { lic.text = v; draw(); const t = document.querySelector('.text'); if (t) t.scrollTop = 0; }
 }
-function ask(title, text, yes, onYes, no, onNo) { modal = { title, text, yes, onYes, no, onNo }; draw(); }
+function ask(title, text, yes, onYes, no, onNo, first = 'no') { modal = { title, text, yes, onYes, no, onNo }; focus.modal = first; draw(); }
 
 // ---------------------------------------------------------------- the screens
 const SCREENS = {
