@@ -1,22 +1,21 @@
 package com.K1rAQu.Machlator
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.os.Environment
+import android.os.StatFs
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * "Зима" / "Winter": the launcher for The Long Dark alone, built from the same sources (tools/build_apk.py, winter option).
- * What the shared classes ask about it, and what its screen does with the game's files, shaders and start.
- */
+/** "Зима" / "Winter", the launcher for The Long Dark: what its screen does with the game's files, shaders and start. */
 object Winter {
     const val STEAM_APP = 305620
     const val VERSION = "2.61"
-    private const val DLC_FILE = "machlator_steam_dlc.txt"
+    private const val DLC_FILE = "winter_dlc.txt"
     private const val KEY_APP = "winter_app"
     private const val KEY_ANYWAY = "winter_anyway"
     private const val KEY_RUN_DRIVER = "winter_run_driver"
@@ -28,24 +27,31 @@ object Winter {
     private val PINS = mapOf(305623 to 3425958880215403129L, 305625 to 2110689450928946606L, 2091332 to 3272417907231495580L,
         2095002 to 5854700179501990336L, 4922632 to 435403057216191972L)
 
-    @Volatile private var known: Boolean? = null
-
-    /** This build shows Winter's screens (its manifest says so). */
-    fun on(ctx: Context): Boolean = known ?: runCatching {
-        ctx.packageManager.getApplicationInfo(ctx.packageName, PackageManager.GET_META_DATA).metaData?.getBoolean("winter") == true
-    }.getOrDefault(false).also { known = it }
-
     fun prefs(ctx: Context): android.content.SharedPreferences = ctx.getSharedPreferences(LogStorage.PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(ctx: Context) {
         L10n.load(ctx)
-        if (L10n.ukrainian) L10n.set(ctx, L10n.EN)
         usePins(!prefs(ctx).getBoolean(KEY_PINS_OFF, false))
         SteamStore.load(ctx)
         StoreJob.load(ctx)
     }
 
     fun usePins(on: Boolean) { SteamDownload.pins = if (on) PINS else emptyMap() }
+
+    /** Whether the game's process (":game") lives. */
+    fun gameRunning(ctx: Context): Boolean = runCatching {
+        ctx.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.processName.endsWith(":game") }
+    }.getOrDefault(false)
+
+    /** Free bytes on the volume of [dir] (asked of its nearest folder that exists); 0 when that volume is not there. */
+    fun freeBytes(dir: File): Long {
+        if (StoragePaths.missingVolume(dir.path) != null) return 0L
+        val there = generateSequence(dir) { it.parentFile }.firstOrNull { it.exists() } ?: Environment.getExternalStorageDirectory()
+        return runCatching { StatFs(there.path).availableBytes }.getOrDefault(0L)
+    }
+
+    /** Where the saves are kept before others are imported over them. */
+    fun backupDir(ctx: Context, id: String): File = File(GameLibrary.dataDir(ctx, id), "save_backups")
 
     // ---------------------------------------------------------------- the game's files
 
@@ -54,11 +60,6 @@ object Winter {
 
     private fun ours(b: MacBundle) = b.bundleId.startsWith("com.Hinterland.", ignoreCase = true)
     private fun story(b: MacBundle) = b.appDir.path.contains("/tld_dlc/", ignoreCase = true)
-
-    /** Where [b] came from: a Unity game of Steam has its library as a plug-in (PlugIns/steam_api.bundle). */
-    fun store(b: MacBundle): String = b.store.ifEmpty {
-        if (MacBundles.child(MacBundles.child(MacBundles.child(b.appDir, "Contents"), "PlugIns"), "steam_api.bundle") != null) "Steam" else ""
-    }
 
     /** The Long Dark in [folder] (or in a folder inside it); null when it is not there. */
     fun find(folder: File): Found? {
@@ -100,15 +101,7 @@ object Winter {
         val p = LogStorage.gamePrefs(ctx)
         if (p.contains(LogStorage.KEY_RENDER_HEIGHT)) return
         p.edit().putInt(LogStorage.KEY_RENDER_HEIGHT, 720).apply()
-        LiveSettings.load(ctx).apply {
-            compileMode = LiveSettings.COMPILE_FAST
-            spatialUpscaler = LiveSettings.SPATIAL_OFF
-            spatialSharpness = 80
-            fpsLimit = 60
-            hudMode = LiveSettings.HUD_OFF
-            padEnabled = false
-            gyroMode = ControlsEngine.GYRO_OFF
-        }.save(ctx)
+        LiveSettings.load(ctx).save(ctx)
     }
 
     /**
@@ -167,29 +160,22 @@ object Winter {
         val app = when (part) { "wm14" -> found.wm14; "wm5" -> found.wm5; else -> null } ?: found.main
         val driver = DriverStore.find(ctx, driverId(ctx))
         val data = GameLibrary.dataDir(ctx, entry.id).apply { mkdirs() }
-        val log = File(LogStorage.getLogsDir(ctx), "machlator_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".log")
+        val log = File(LogStorage.getLogsDir(ctx), "winter_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".log")
         LogStorage.gamePrefs(ctx).edit()
             .putString(KEY_RUN_DRIVER, driver?.id ?: "").putLong(KEY_RUN_AT, System.currentTimeMillis() / 1000 * 1000).apply()
-        val (_, w, h) = GameActivity.resolutionForHeight(renderHeight(ctx))
+        val (w, h) = GameActivity.resolutionForHeight(renderHeight(ctx))
         return Intent(ctx, GameActivity::class.java)
-            .putExtra(GameActivity.EXTRA_STEAM_APP_ID, 0)
             .putExtra(GameActivity.EXTRA_GAME_ROOT, app.appDir.parent)
             .putExtra(GameActivity.EXTRA_GAME_ID, entry.id)
-            .putExtra(GameActivity.EXTRA_PROFILE_ID, entry.profileId)
             .putExtra(GameActivity.EXTRA_APP_BUNDLE, app.appDir.absolutePath)
             .putExtra(GameActivity.EXTRA_EXE_PATH, app.executable?.absolutePath ?: "")
             .putExtra(GameActivity.EXTRA_DATA_DIR, data.absolutePath)
             .putExtra(GameActivity.EXTRA_LOG_PATH, log.absolutePath)
-            .putExtra(GameActivity.EXTRA_PSO_WARMUP_ONLY, false)
-            .putExtra(GameActivity.EXTRA_PSO_WARMUP, true)
             .putExtra(GameActivity.EXTRA_RENDER_WIDTH, w)
             .putExtra(GameActivity.EXTRA_RENDER_HEIGHT, h)
             .putExtra(GameActivity.EXTRA_VK_DRIVER_DIR, driver?.dir?.absolutePath ?: "")
             .putExtra(GameActivity.EXTRA_VK_DRIVER_LIB, driver?.libraryName ?: "")
             .putExtra(GameActivity.EXTRA_GPU_TURBO, LiveSettings.load(ctx).gpuTurbo)
-            .putExtra(GameActivity.EXTRA_SPLIT_DRAWS, MachlatorJni.SPLIT_DRAWS_AUTO)
-            .putExtra(GameActivity.EXTRA_DISCORD_STUB, true)
-            .putExtra(GameActivity.EXTRA_STEAM_OFFLINE_STUB, true)
             // What the game's own menu passes when it starts WINTERMUTE in its place.
             .apply { if (app !== found.main) putExtra(GameActivity.EXTRA_PROGRAM_ARGS, arrayOf("-skipintro")) }
             .putExtra(EXTRA_PART, part)
@@ -198,10 +184,11 @@ object Winter {
     const val EXTRA_PART = "winter_part"
 
     private const val KEEP_LOGS = 8
+    private val LOG_NAME = Regex("(winter|machlator)_\\d{8}_\\d{6}\\.log")  // "machlator_": versions before 0.4.4
 
     /** The log of the last start; older ones than the newest [KEEP_LOGS] are deleted. */
     fun lastLog(ctx: Context): File? {
-        val logs = LogStorage.getLogsDir(ctx).listFiles { f -> f.isFile && f.name.startsWith("machlator_") }.orEmpty().sortedByDescending { it.name }
+        val logs = LogStorage.getLogsDir(ctx).listFiles { f -> f.isFile && LOG_NAME.matches(f.name) }.orEmpty().sortedByDescending { it.name.substringAfter('_') }
         logs.drop(KEEP_LOGS).forEach { it.delete() }
         return logs.firstOrNull()
     }
@@ -210,6 +197,13 @@ object Winter {
     fun font(ctx: Context, name: String, weight: Int): Typeface = runCatching {
         Typeface.Builder(ctx.assets, "ui/fonts/$name.ttf").setFontVariationSettings("'wght' $weight").setWeight(weight).build()
     }.getOrNull() ?: Typeface.create("sans-serif-condensed", if (weight >= 700) Typeface.BOLD else Typeface.NORMAL)
+
+    /** The part a bundle is, by the folder Steam's download puts it in. */
+    fun partOf(app: File): String = when {
+        app.path.contains("/wintermute/", ignoreCase = true) -> "wm14"
+        app.path.contains("/episode5/", ignoreCase = true) -> "wm5"
+        else -> "survival"
+    }
 
     fun partName(part: String?): String = when (part) {
         "wm14" -> "Wintermute 1–4"

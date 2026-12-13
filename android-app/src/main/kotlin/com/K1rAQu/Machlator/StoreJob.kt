@@ -4,9 +4,8 @@ import android.content.Context
 import java.io.File
 
 /**
- * EXPERIMENTAL (branch experimental/steam): the downloads from the stores. There may be several; they go one after
- * another (one runs with all the connections, the others wait their turn), each can be paused, continued or removed
- * on its own. They outlive the screens; the downloads window draws them.
+ * The download of the game. (The list may hold several; they go one after another, each can be paused, continued or
+ * removed on its own.) It outlives the screen that shows it.
  *
  * What is kept on disk (files/store/download.tsv, a line for each download, and each one's journal in
  * files/store/<store>_<id>/) is enough to continue after the app was closed or killed: the downloads come back
@@ -58,19 +57,8 @@ object StoreJob {
 
     @Volatile var jobs: List<Job> = emptyList(); private set
 
-    /**
-     * A cancelled download whose files are being deleted: the download itself is forgotten at once (so that it cannot
-     * come back), but deleting gigabytes takes a while, and until 0.2.95 nothing on the screen said it was happening
-     * (user, 2026-12-10). The library shows these as cards "Deleting…" until [done] of [total] files are gone.
-     */
-    class Cleanup(val key: String, val name: String, val dest: String) {
-        @Volatile var done = 0; internal set
-        @Volatile var total = 0; internal set
-        val share: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
-    }
-    @Volatile var cleanups: List<Cleanup> = emptyList(); private set
-    /** What the player should read after a download ended (installed, or installed with a remark). */
-    @Volatile var notice: String? = null
+    /** The folders of cancelled downloads whose files are being deleted: gigabytes take a while. */
+    @Volatile private var emptied: List<String> = emptyList()
 
     /** Called on any thread: [onChange] when the set of downloads or a state changed, [onProgress] when only numbers did. */
     @Volatile var onChange: (() -> Unit)? = null
@@ -111,18 +99,7 @@ object StoreJob {
                 if (p.size >= 4) add(p[0], p[1], p[2], p[3], p.getOrNull(4)?.toLongOrNull() ?: 0L, p.getOrNull(5)?.toLongOrNull() ?: 0L)
             }
         }.onFailure { log("downloads: $it") }
-        // The record 0.1.37 kept of its one Steam download (id, name, folder, total, done): taken over, so that the
-        // download is not lost with the update. Its journal is of an older form; the files themselves are looked at.
-        runCatching {
-            val old = File(dir(ctx), "steam_download.tsv")
-            if (old.isFile) {
-                val p = old.readText().trim().split('\t')
-                if (p.size >= 3) add("steam", p[0], p[1], p[2], p.getOrNull(3)?.toLongOrNull() ?: 0L, p.getOrNull(4)?.toLongOrNull() ?: 0L)
-                old.delete()
-            }
-        }.onFailure { log("downloads (0.1.37): $it") }
-        // A record whose folder holds a game that is in the library is of a download that has ended since (0.1.44 took
-        // over a record 0.1.37 had left behind, of a game 0.1.41 then installed): it is dropped, the game is not touched.
+        // A record whose folder holds an installed game is of a download that has ended: it is dropped, the game is not touched.
         val installed = installedAppDirs(ctx)
         // One whose journal has no "done" is under way: an installed game being repaired or getting its add-ons.
         fun unfinished(j: Job) = runCatching {
@@ -167,7 +144,6 @@ object StoreJob {
             save(app)
             markDest(app, job)
         }
-        notice = null
         onChange?.invoke()
         pump(app)
         DownloadService.sync(app)
@@ -206,7 +182,7 @@ object StoreJob {
 
     /**
      * What paused the download has passed: it goes on, at once or - its worker has not ended yet (a chunk under way may
-     * take a minute) - when that worker ends. Until 0.3.8 such a download stayed paused for good.
+     * take a minute) - when that worker ends.
      */
     private fun resumeWhenStopped(ctx: Context, job: Job) {
         synchronized(this) {
@@ -267,8 +243,7 @@ object StoreJob {
     fun pauseForGame(ctx: Context) {
         for (j in jobs) if (j.state == State.RUNNING || j.state == State.PREPARING || j.state == State.QUEUED) {
             j.afterGame = true
-            j.pauseNote = tr("Paused while a game runs; continues when you are back in the launcher.", "На паузе, пока запущена игра; продолжится, когда вернётесь в лаунчер.",
-                "На паузі, поки запущено гру; продовжиться, коли повернетеся в лаунчер.")
+            j.pauseNote = tr("Paused while a game runs; continues when you are back in the launcher.", "На паузе, пока запущена игра; продолжится, когда вернётесь в лаунчер.")
             pause(ctx, j)
         }
     }
@@ -302,35 +277,19 @@ object StoreJob {
         val folders = job.plan?.folders ?: kept?.second.orEmpty()
         if (delete && which != null && which.isEmpty() && job.done > 0 && File(job.dest).exists()) {
             log("download: ${job.dest} was there before the download and what the download put there is not known: nothing deleted")
-            notice = tr("${job.name}: the folder ${job.dest} was there before the download, so its files were not deleted.",
-                "${job.name}: папка ${job.dest} была до загрузки, поэтому её файлы не удалены.",
-                "${job.name}: папка ${job.dest} була до завантаження, тому її файли не видалено.")
         }
         journalDir(app, job.store, job.id).deleteRecursively()
         job.discarding = false
-        val cleanup = if (delete) Cleanup("${job.store}_${job.id}", job.name, job.dest) else null
-        if (cleanup != null) synchronized(this) { cleanups = cleanups + cleanup }
+        if (delete) synchronized(this) { emptied = emptied + job.dest }
         onChange?.invoke()
-        if (cleanup != null) Thread({
+        if (delete) Thread({
             try {
                 val dest = File(job.dest)
-                var last = 0L
-                fun tick() {
-                    val now = System.nanoTime()
-                    if (now - last > 300_000_000L) { last = now; onProgress?.invoke() }
-                }
                 if (which == null) {
-                    // The folder is the download's own: everything in it goes, files first (they are what takes the
-                    // time), counted so that the card's bar moves.
-                    val files = dest.walkBottomUp().filter { it.isFile }.toList()
-                    cleanup.total = files.size
-                    for (f in files) { f.delete(); cleanup.done++; tick() }
-                    dest.deleteRecursively()
+                    dest.deleteRecursively()  // the folder is the download's own: everything in it goes
                     log("download: removed ${job.dest}")
                 } else {
-                    cleanup.total = which.size
-                    var n = 0
-                    for (p in which) { if (File(dest, p).delete()) n++; cleanup.done++; tick() }
+                    val n = which.count { File(dest, it).delete() }
                     // Folders the download made that are now empty, deepest first; then the folder itself if empty.
                     for (d in folders.sortedByDescending { it.count { c -> c == '/' } }) File(dest, d).delete()
                     dest.list()?.let { if (it.isEmpty()) dest.delete() }
@@ -339,7 +298,7 @@ object StoreJob {
             } catch (e: Throwable) {
                 log("download: removing the files of ${job.dest}: $e")
             } finally {
-                synchronized(this) { cleanups = cleanups.filter { it !== cleanup } }
+                synchronized(this) { emptied = emptied - job.dest }
                 onChange?.invoke()
                 pump(app)  // a download of the same folder waited for this
                 DownloadService.sync(app)
@@ -349,9 +308,8 @@ object StoreJob {
     }
 
     /** What a download waiting for Wi-Fi shows. */
-    fun waitWifiNote(): String = tr("Waiting for Wi‑Fi: downloading over a mobile or metered network is off in Settings.",
-        "Ждёт Wi‑Fi: загрузка через мобильную или лимитную сеть выключена в настройках.",
-        "Чекає Wi‑Fi: завантаження через мобільну або лімітну мережу вимкнено в налаштуваннях.")
+    fun waitWifiNote(): String = tr("Waiting for Wi‑Fi: downloading over a mobile or metered network is off.",
+        "Ждёт Wi‑Fi: загрузка через мобильную или лимитную сеть выключена.")
 
     /**
      * The network changed ([StoreNet] calls this on its own thread): on a mobile or metered network with that not
@@ -390,41 +348,30 @@ object StoreJob {
 
     private const val RETRY_AFTER_OUTAGE_MS = 10L * 60 * 1000
 
-    private fun storeName(job: Job) = when (job.store) { "steam" -> "Steam"; "gog" -> "GOG"; "epic" -> "Epic"; else -> job.store }
-
     private fun driveAway(): String = tr("The drive this game is downloaded to is not connected. Connect it and continue: what is downloaded stays.",
-        "Накопитель, на который скачивается игра, не подключён. Подключите его и продолжите: скачанное останется.",
-        "Накопичувач, на який завантажується гра, не підключено. Підключіть його та продовжіть: завантажене залишиться.")
+        "Накопитель, на который скачивается игра, не подключён. Подключите его и продолжите: скачанное останется.")
 
     /** A download's error in a few words for its card; the whole text is in the store log. */
-    fun shortError(job: Job, e: Throwable): String {
+    private fun shortError(e: Throwable): String {
         val m = e.message ?: e.toString()
-        val shop = storeName(job)
         return when {
             m.contains(StoragePaths.NOT_CONNECTED) -> driveAway()
-            m.contains("not enough room") || m.contains("ENOSPC") || m.contains("No space left") -> tr("Not enough free space on the storage.", "Не хватает свободного места в памяти.",
-                "Не вистачає вільного місця в пам'яті.")
+            m.contains("not enough room") || m.contains("ENOSPC") || m.contains("No space left") -> tr("Not enough free space on the storage.", "Не хватает свободного места в памяти.")
             e is OutOfMemoryError -> tr("The launcher ran out of memory. Close other apps and continue: what is downloaded stays.",
-                "Лаунчеру не хватило памяти. Закройте другие приложения и продолжите: скачанное останется.",
-                "Лаунчеру не вистачило пам'яті. Закрийте інші застосунки й продовжіть: завантажене залишиться.")
-            m.contains("could not be written") -> tr("The game's folder could not be written to.", "Не удалось записать в папку игры.",
-                "Не вдалося записати в папку гри.")
-            m.contains("refuse") -> tr("$shop's servers refuse part of the game's files, also after asking for them again. Try later or sign in again.",
-                "Серверы $shop отказывают в части файлов игры, даже после повторного запроса. Попробуйте позже или войдите заново.",
-                "Сервери $shop відмовляють у частині файлів гри, навіть після повторного запиту. Спробуйте пізніше або " +
-                "увійдіть заново.")
+                "Лаунчеру не хватило памяти. Закройте другие приложения и продолжите: скачанное останется.")
+            m.contains("could not be written") -> tr("The game's folder could not be written to.", "Не удалось записать в папку игры.")
+            m.contains("refuse") -> tr("Steam's servers refuse part of the game's files, also after asking for them again. Try later or sign in again.",
+                "Серверы Steam отказывают в части файлов игры, даже после повторного запроса. Попробуйте позже или войдите заново.")
             m.contains("checksum") || m.contains("do not match") -> tr("Downloaded data came damaged again and again; nothing damaged was kept. Try again later.",
-                "Загруженные данные снова и снова приходили повреждёнными; повреждённое не сохранено. Попробуйте позже.",
-                "Завантажені дані знову і знову приходили пошкодженими; пошкоджене не збережено. Спробуйте пізніше.")
-            m.contains("no content server") -> tr("$shop named no server to download from.", "$shop не назвал серверов для загрузки.",
-                "$shop не назвав серверів для завантаження.")
+                "Загруженные данные снова и снова приходили повреждёнными; повреждённое не сохранено. Попробуйте позже.")
+            m.contains("no content server") -> tr("Steam named no server to download from.", "Steam не назвал серверов для загрузки.")
             else -> if (m.length > 160) m.take(157) + "…" else m
         }
     }
 
     private fun beingDeleted(dest: String): Boolean {
         val d = File(dest).absolutePath + File.separator
-        return cleanups.any { val c = File(it.dest).absolutePath + File.separator; d.startsWith(c, true) || c.startsWith(d, true) }
+        return emptied.any { val c = File(it).absolutePath + File.separator; d.startsWith(c, true) || c.startsWith(d, true) }
     }
 
     /** Starts the next download in the line when none is at work. */
@@ -454,8 +401,7 @@ object StoreJob {
         if (plan != null && source != null) { run(app, job, plan, source); return }
         val preparer = synchronized(preparers) { preparers[job.store] }
         if (preparer == null) { end(app, job, State.FAILED, "no store \"${job.store}\" to continue this download"); return }
-        // A pause or a cancel ends the reading of the file lists at its next step (job.prep); until 0.2.95 both waited
-        // for the whole of it.
+        // A pause or a cancel ends the reading of the file lists at its next step.
         job.prep = StorePrep { log(it) }
         preparer.prepare(app, job) { p, s, why ->
             job.prep = null
@@ -544,12 +490,9 @@ object StoreJob {
                 down.hurry = { job.discarding }
                 down.onStatus = { s ->
                     job.note = s?.let {
-                        val shop = storeName(job)
-                        if (it.retryInSec > 0) tr("$shop servers are not answering (${it.reason}); retrying in ${it.retryInSec} s",
-                            "Серверы $shop не отвечают (${it.reason}); повтор через ${it.retryInSec} с",
-                            "Сервери $shop не відповідають (${it.reason}); повтор через ${it.retryInSec} с")
-                        else tr("$shop servers are not answering (${it.reason}); retrying", "Серверы $shop не отвечают (${it.reason}); повторяю",
-                            "Сервери $shop не відповідають (${it.reason}); повторюю")
+                        if (it.retryInSec > 0) tr("Steam servers are not answering (${it.reason}); retrying in ${it.retryInSec} s",
+                            "Серверы Steam не отвечают (${it.reason}); повтор через ${it.retryInSec} с")
+                        else tr("Steam servers are not answering (${it.reason}); retrying", "Серверы Steam не отвечают (${it.reason}); повторяю")
                     }
                     onProgress?.invoke()
                 }
@@ -570,27 +513,16 @@ object StoreJob {
                     onProgress?.invoke()
                 }) { job.stop }
                 if (outcome == StoreDownload.Outcome.UNREACHABLE) {
-                    job.pauseNote = tr("${storeName(job)} servers have not answered for 30 minutes; the download tries again by itself in 10 minutes.",
-                        "Серверы ${storeName(job)} не отвечают 30 минут; загрузка сама попробует снова через 10 минут.",
-                        "Сервери ${storeName(job)} не відповідають 30 хвилин; завантаження саме спробує знову через 10 хвилин.")
+                    job.pauseNote = tr("Steam servers have not answered for 30 minutes; the download tries again by itself in 10 minutes.",
+                        "Серверы Steam не отвечают 30 минут; загрузка сама попробует снова через 10 минут.")
                     scheduleRetry(app, job)
                     log("download: ${job.store} ${job.id}: the servers do not answer; trying again in ${RETRY_AFTER_OUTAGE_MS / 60000} min")
                 }
                 if (outcome == StoreDownload.Outcome.DONE) {
-                    // The game goes into the library here, so that it is there even if no screen is open.
-                    val found = runCatching { MacBundles.scan(plan.dest) }.getOrDefault(emptyList())
-                    // Marked as installed by the store into a folder of its own: removing it offers to delete that folder.
-                    // Named as the store names it ("Doki Doki Literature Club Plus!", not the bundle's "DDLC"); a folder
-                    // that holds several games keeps their own names.
-                    for (b in found) GameLibrary.add(app, b, job.store, plan.dest.absolutePath, if (found.size == 1) job.name else "",
-                        storeAppId = job.id)
-                    GameLibrary.applyStoreTitles(app)
-                    log("download: done, ${found.size} bundle(s) added to the library from ${plan.dest}")
-                    notice = if (found.isEmpty()) tr("${plan.name}: downloaded, but no .app was found in ${plan.dest}; nothing was added to Games.",
-                        "${plan.name}: загружено, но в ${plan.dest} не нашлось .app; в «Игры» ничего не добавлено.",
-                        "${plan.name}: завантажено, але в ${plan.dest} не знайшлося .app; до «Ігор» нічого не додано.")
-                    else tr("${plan.name} is installed and added to Games.", "${plan.name} установлена и добавлена в «Игры».",
-                        "${plan.name} встановлено й додано до «Ігор».")
+                    // Recorded here, so that the game is there even if no screen is open.
+                    val game = Winter.find(plan.dest)?.main
+                    if (game != null) GameLibrary.add(app, game, job.store, plan.dest.absolutePath, job.id)
+                    log("download: done, ${if (game != null) "the game is ${game.appDir}" else "no game found in ${plan.dest}"}")
                     // Its own record goes, and any other record of the same folder with it.
                     synchronized(this) { jobs = jobs.filter { it !== job && it.dest != job.dest } }
                     journalDir(app, job.store, job.id).deleteRecursively()
@@ -600,7 +532,7 @@ object StoreJob {
                 log("download: ${job.store} ${job.id} stopped: $e")
                 e.cause?.let { log("download: cause: $it") }
                 state = State.FAILED
-                error = shortError(job, e)
+                error = shortError(e)
             }
             end(app, job, state, error)
         }, "mlr-store-download").start()

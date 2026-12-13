@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
  * when the next one begins, and the whole at [finish]. No Android classes.
  */
 class StorePrep(private val log: (String) -> Unit = {}) {
-    enum class Stage { CONNECT, FILE_LISTS, PROCESSOR, EXISTING, ROOM }
+    enum class Stage { CONNECT, FILE_LISTS, EXISTING, ROOM }
 
     class Cancelled : RuntimeException("the preparation was cancelled")
 
@@ -62,11 +62,10 @@ class StorePrep(private val log: (String) -> Unit = {}) {
 }
 
 /**
- * EXPERIMENTAL (branch experimental/steam): downloads a game a store gives as files cut into chunks (Steam, GOG).
+ * Downloads a game a store gives as files cut into chunks.
  *
  * No Android classes and nothing of one store: a store lays the files out as a [Plan] and gives the chunks through a
  * [Source]. What happens here:
- *  - the look before the download: the main executable's first chunk, to say which processor the build is for;
  *  - the download: chunks in parallel, each checked against its checksum before it is written; a journal of the
  *    chunks that are safely on disk (data first, then the record), so a stop, a crash or a closed app costs at most
  *    the last seconds; then every file's checksum against the store's list, and the links of the bundle made as copies.
@@ -80,15 +79,13 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
 
     /** Where chunks come from. */
     interface Source {
-        /** The digest a chunk's [Chunk.id] and a file's [Item.hash] are made with: "SHA-1" (Steam) or "MD5" (GOG). */
+        /** The digest a chunk's [Chunk.id] and a file's [Item.hash] are made with: "SHA-1" for Steam. */
         val hashAlgorithm: String
         /** How many servers there are to turn to; [fetch] gets a number below it. May change after [recover]. */
         val servers: Int
         fun serverName(server: Int): String
         /** Puts the chunk's data, decrypted and unpacked, into [dest] and returns its length. Throws when it cannot. */
         fun fetch(item: Item, chunk: Chunk, server: Int, dest: ByteArray): Int
-        /** The store's name for the player ("Steam", "GOG"). */
-        val storeName: String get() = "?"
         /**
          * Asked after a series of failures: reads the list of servers (and what lets them be used) again. True when it
          * got a usable list. Called from one worker at a time, at most once a minute.
@@ -114,16 +111,11 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
         val content: String,
     ) {
         val bytes: Long get() = files.sumOf { it.size }
-        /** The wrapper of a Windows game (eON, Cider, Wine) the file list shows; null for none. Read once. */
-        val wrapper: WrapperCheck.Found? by lazy { WrapperCheck.check(files.map { it.path } + folders) }
     }
 
-    class Executable(val path: String, val info: MachO.Info)
-
     /**
-     * Bytes of chunks held in memory at a time. GOG's chunks are up to 20 MB: up to 0.3.20 eight workers each held one
-     * packed (twice while it grew) and unpacked, more than the 256 MB heap of a phone has (user, 2026-12-11: the
-     * download stopped every few seconds with "Failed to allocate a 10337760 byte allocation").
+     * Bytes of chunks held in memory at a time: eight workers with a packed and an unpacked one each would take more
+     * than the heap of the app.
      */
     @Volatile var memory: Long = Runtime.getRuntime().maxMemory() / 4
 
@@ -150,7 +142,7 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
         fun shrink(): Long { lock.lock(); try { limit = (limit / 2).coerceAtLeast(1); return limit } finally { lock.unlock() } }
     }
 
-    /** UNREACHABLE: the servers gave nothing for [OUTAGE_MS]; what is on disk is kept, a later run continues. */
+    /** UNREACHABLE: the servers gave nothing for [OUTAGE_NS]; what is on disk is kept, a later run continues. */
     enum class Outcome { DONE, PAUSED, UNREACHABLE }
 
     /** What holds the download up while the servers do not answer: shown instead of the speed. */
@@ -184,29 +176,6 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
             }
         }
         throw last ?: IllegalStateException("no server")
-    }
-
-    /**
-     * The main executable of the game and the processors it is built for, read from its first chunk before anything
-     * else is downloaded (Info.plist names it; only that one chunk of it is fetched). Null when the plan holds no .app
-     * with a readable executable (the reason is logged).
-     */
-    fun mainExecutable(plan: Plan): Executable? {
-        val byPath = plan.files.associateBy { it.path }
-        val plist = plan.files.filter { it.path.endsWith(".app/Contents/Info.plist") }.minByOrNull { it.path.length }
-        if (plist == null) { log("download: no .app/Contents/Info.plist among the files"); return null }
-        val app = plist.path.removeSuffix("/Contents/Info.plist")
-        val name = runCatching { fetch(plan, plist)?.let { Plist.parseDict(it)["CFBundleExecutable"] as? String } }
-            .onFailure { log("download: Info.plist of $app: $it") }.getOrNull()
-        val exe = name?.let { byPath["$app/Contents/MacOS/$it"] }
-            ?: plan.files.filter { it.path.startsWith("$app/Contents/MacOS/") && it.executable }.maxByOrNull { it.size }
-        if (exe == null || exe.chunks.isEmpty()) { log("download: no executable found in $app (CFBundleExecutable=$name)"); return null }
-        val first = exe.chunks.first()
-        val buf = ByteArray(first.size)
-        val n = fetchAnyServer(exe, first, buf)
-        val info = MachO.probe(buf, n)
-        log("download: ${exe.path}: ${if (info.isMachO) info.describe() else "not a Mach-O file"}")
-        return Executable(exe.path, info)
     }
 
     // ---------------------------------------------------------------- the journal
@@ -344,7 +313,7 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
 
     /**
      * Downloads what is missing and checks the result. [progress] gets (bytes on disk, bytes in all, phase);
-     * [stop] is asked between chunks. Returns PAUSED when [stop] said so, UNREACHABLE after [OUTAGE_MS] without a
+     * [stop] is asked between chunks. Returns PAUSED when [stop] said so, UNREACHABLE after [OUTAGE_NS] without a
      * chunk; throws with the reason when the download cannot go on (no room, a chunk refused for good, data that does
      * not match after a second attempt).
      */
@@ -398,7 +367,7 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
     private fun adopt(plan: Plan, journal: Journal, jf: File, progress: (Long, Long) -> Unit, stop: () -> Boolean): Boolean {
         val started = System.nanoTime()
         // Looking at every file of a large game (48025 for Project Zomboid) on shared storage takes minutes: a pause
-        // is honoured here too, and the card shows how far the look got (0.2.18 showed nothing and did not pause).
+        // is honoured here too, and the card shows how far the look got.
         val present = ArrayList<IndexedValue<Item>>()
         if (plan.dest.isDirectory) {
             val all = plan.files.size.toLong()
@@ -423,7 +392,7 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
                 val (fi, f) = entry
                 val good = ArrayList<Int>()
                 val length = File(plan.dest, f.path).length()
-                // Pieces without digests of their own (Epic): the whole file against its checksum, all or nothing.
+                // Pieces without digests of their own: the whole file against its checksum, all or nothing.
                 if (length == f.size && f.chunks.all { it.id.isEmpty() } && f.hash.isNotEmpty()) {
                     md.reset()
                     File(plan.dest, f.path).inputStream().use { input ->
@@ -565,7 +534,7 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
                 val now = System.nanoTime()
                 if (now - lastRecover.get() < RECOVER_GAP_NS) return
                 lastRecover.set(now)
-                log("download: $why: asking ${source.storeName} for its servers again")
+                log("download: $why: asking for the servers again")
                 val ok = runCatching { source.recover() }.onFailure { log("download: the servers could not be read again: $it") }.getOrDefault(false)
                 if (ok) {
                     restUntil.clear(); serverFails.clear(); inFlight.clear()
@@ -595,7 +564,7 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
                 buf = ByteArray(c.size)
                 val n = source.fetch(f, c, server, buf)
                 if (n != c.size) throw DamagedChunk("chunk of $n bytes, ${c.size} expected")
-                // An empty id: the store has no digest of this piece (Epic: a slice of a shared chunk the
+                // An empty id: the store has no digest of this piece (a slice of a shared chunk the
                 // source checked whole); the file's own checksum is compared at the end.
                 if (c.id.isNotEmpty() && !sha.digest(buf).contentEquals(c.id)) throw DamagedChunk("chunk does not match its checksum")
             } catch (e: Throwable) {
@@ -808,7 +777,6 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
         const val RECOVER_GAP_NS = 60_000_000_000L
         /** No chunk at all for this long: the run ends as UNREACHABLE (kept, continued later). */
         const val OUTAGE_NS = 30L * 60 * 1_000_000_000L
-        const val OUTAGE_MS = OUTAGE_NS / 1_000_000L
         /** No chunk for this long while chunks fail: the player is told why. */
         const val QUIET_NS = 8_000_000_000L
         const val REFUSED_RECOVER = 3
@@ -854,7 +822,7 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
          * store's symbolic links. Throws with the reason when the list cannot be installed.
          */
         fun layOut(name: String, dest: File, journalDir: File, files: Collection<Item>, folders: Collection<String>,
-                   linkItems: List<ImageFs.Item>, leftOut: List<String>, content: String): Plan {
+                   linkItems: List<BundleLinks.Item>, leftOut: List<String>, content: String): Plan {
             if (files.isEmpty()) throw IllegalStateException("no files to download for $name: ${leftOut.joinToString("; ")}")
             // The phone's shared storage does not tell upper from lower case: two such names would be one file.
             val seen = HashMap<String, String>()
@@ -867,8 +835,8 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
                 }
                 if (end != f.size) throw IllegalStateException("${f.path}: chunks hold $end bytes of ${f.size}")
             }
-            val tree = folders.map { ImageFs.Item(it, true, false, 0, false, 0, Unit) } +
-                files.map { ImageFs.Item(it.path, false, false, it.size, false, 0, Unit) } + linkItems
+            val tree = folders.map { BundleLinks.Item(it, true, 0) } +
+                files.map { BundleLinks.Item(it.path, false, it.size) } + linkItems
             val resolved = BundleLinks.resolve(tree)
             return Plan(name, dest, journalDir, files.toList(), folders.toList(), resolved.links, resolved.skipped, resolved.bytes, leftOut, content)
         }

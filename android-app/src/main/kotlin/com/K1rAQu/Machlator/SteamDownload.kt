@@ -6,19 +6,22 @@ import `in`.dragonbra.javasteam.types.ChunkData
 import `in`.dragonbra.javasteam.types.DepotManifest
 import `in`.dragonbra.javasteam.util.SteamKitWebRequestException
 import java.io.File
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
- * EXPERIMENTAL (branch experimental/steam): Steam's part of a download - which depots of a game hold its macOS files,
+ * Steam's part of a download - which depots of a game hold its macOS files,
  * their file lists as a plan for [StoreDownload], and the chunks themselves (decrypted with the depot's key).
  * Steam's DRM wrapper is not looked for and never removed: a wrapped executable will simply not start.
  */
 class SteamDownload(private val session: SteamSession, private val log: (String) -> Unit = {}) {
 
-    /** A plan with what Steam needs to fetch its chunks: the depots' keys and the servers. */
     /**
+     * A plan with what Steam needs to fetch its chunks: the depots' keys and the servers.
      * [apps]: the app each depot was asked for under (for a CDN token). [reconnect]: after a series of failures, a
-     * session that is logged on and the servers to use now (the launcher reads them for the chosen region and the
-     * automatic one together); null where there is none (the PC test).
+     * session that is logged on and the servers to use now; null where there is none (the PC test).
      */
     class Prepared(val plan: StoreDownload.Plan, @Volatile private var session: SteamSession, private val keys: Map<String, ByteArray>,
                    servers: List<Server>, private val apps: Map<String, Int> = emptyMap(),
@@ -26,7 +29,6 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
         @Volatile private var cdn: List<Server> = servers
         private val tokens = java.util.concurrent.ConcurrentHashMap<String, String>()  // "host:depot" -> CDN token
         override val hashAlgorithm = "SHA-1"  // a chunk's id is the SHA-1 of its data
-        override val storeName: String get() = "Steam"
         override val servers: Int get() = cdn.size
         override fun serverName(server: Int): String = cdn.let { it.getOrNull(server % it.size.coerceAtLeast(1))?.host } ?: "?"
 
@@ -69,8 +71,8 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
             val data = chunk.ref as ChunkData
             val key = keys.getValue(item.group)
             // JavaSteam 1.8.0 wants a buffer at least as long as the chunk is on the server, and a chunk that does not
-            // compress (data already packed) is longer there than unpacked. Seen on the phone, 0.1.37: every chunk of
-            // such a file was refused ("The destination buffer must be longer than the chunk CompressedLength").
+            // compress (data already packed) is longer there than unpacked.
+            // Such a chunk is refused otherwise ("The destination buffer must be longer than the chunk CompressedLength").
             if (dest.size >= data.compressedLength) return session.chunk(item.group.toInt(), data, key, host, dest, token = token)
             val wide = ByteArray(data.compressedLength)
             val n = session.chunk(item.group.toInt(), data, key, host, wide, token = token)
@@ -84,15 +86,13 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
     class Choice(
         /** The add-ons to download: apps of type DLC the account owns, as Steam describes them. */
         val addOns: List<SteamSession.Game> = emptyList(),
-        /** Steam's name of the language whose pack is downloaded ("russian"); "" or "english": none (English is the game itself). */
-        val language: String = "",
     )
 
     /** A depot to download and the app it is asked for under (an add-on's own depots are asked for under the add-on). */
     class Part(val depot: SteamSession.Depot, val appId: Int, val fallbackAppId: Int)
 
     companion object {
-    /** Depot id -> the file list (manifest) to take instead of the newest one: "Winter" downloads the version it knows. */
+    /** Depot id -> the file list (manifest) to take instead of the newest one: the version Winter knows. */
     @Volatile var pins: Map<Int, Long> = emptyMap()
     private fun pinned(d: SteamSession.Depot): SteamSession.Depot = pins[d.id]?.takeIf { it != d.manifestId }
         ?.let { SteamSession.Depot(d.id, d.os, d.arch, d.bytes, d.language, it, d.dlcAppId, d.fromAppId) } ?: d
@@ -100,13 +100,9 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
     private fun forMac(d: SteamSession.Depot): Boolean = d.os.split(',').filter { it.isNotEmpty() }.let { it.isEmpty() || "macos" in it }
     private fun common(d: SteamSession.Depot): Boolean = d.language.isEmpty() || d.language == "english"
 
-    /** The language packs a game (with [addOns]) has for macOS, as Steam names them. */
-    fun languages(game: SteamSession.Game, addOns: List<SteamSession.Game> = emptyList()): List<String> =
-        (game.depots + addOns.flatMap { it.depots }).filter { it.manifestId != 0L && forMac(it) && !common(it) }.map { it.language }.distinct().sorted()
-
     /** The depots of an add-on that hold macOS files: its own, and those the game lists for it. */
-    fun addOnDepots(game: SteamSession.Game, addOn: SteamSession.Game, language: String = ""): List<Part> {
-        fun wanted(d: SteamSession.Depot) = d.manifestId != 0L && forMac(d) && (common(d) || d.language == language)
+    fun addOnDepots(game: SteamSession.Game, addOn: SteamSession.Game): List<Part> {
+        fun wanted(d: SteamSession.Depot) = d.manifestId != 0L && forMac(d) && common(d)
         return addOn.depots.filter { wanted(it) && (it.fromAppId == 0 || it.fromAppId == addOn.appId) }.map { Part(pinned(it), addOn.appId, game.appId) } +
             game.depots.filter { wanted(it) && it.dlcAppId == addOn.appId }.map { Part(pinned(it), game.appId, addOn.appId) }
     }
@@ -124,12 +120,12 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
                 d.manifestId == 0L -> skipped += "${d.id}: no public manifest"
                 !forMac(d) -> {}  // another platform's: not worth a line
                 d.dlcAppId != 0 -> { if (d.dlcAppId !in chosen) skipped += "${d.id}: add-on ${d.dlcAppId}" }  // a chosen one is added below
-                !common(d) && d.language != choice.language -> skipped += "${d.id}: language pack (${d.language})"
+                !common(d) -> skipped += "${d.id}: language pack (${d.language})"
                 d.fromAppId != 0 && d.fromAppId != game.appId -> skipped += "${d.id}: shared from app ${d.fromAppId}"
                 else -> take += Part(pinned(d), game.appId, game.appId)
             }
         }
-        for (a in choice.addOns) take += addOnDepots(game, a, choice.language)
+        for (a in choice.addOns) take += addOnDepots(game, a)
         return take.distinctBy { it.depot.id } to skipped
     }
     }
@@ -183,6 +179,14 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
         return Read(part, app, key, manifest, null)
     }
 
+    /** The result of [f], asked after 200 ms at a time: a cancelled preparation does not wait for the network. */
+    private fun <T> awaitOrCancel(f: Future<T>, prep: StorePrep?): T {
+        while (true) {
+            if (prep?.cancelled == true) { f.cancel(true); prep.check() }
+            try { return f.get(200, TimeUnit.MILLISECONDS) } catch (_: TimeoutException) {} catch (e: ExecutionException) { throw e.cause ?: e }
+        }
+    }
+
     fun plan(game: SteamSession.Game, dest: File, journalDir: File, servers: List<Server>, only: List<SteamSession.Depot>? = null,
              choice: Choice = Choice(), cacheDir: File? = null, prep: StorePrep? = null,
              reconnect: (() -> Pair<SteamSession, List<Server>>)? = null): Prepared {
@@ -193,7 +197,7 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
         val apps = HashMap<String, Int>()
         val byPath = LinkedHashMap<String, StoreDownload.Item>()
         val folders = LinkedHashSet<String>()
-        val linkItems = ArrayList<ImageFs.Item>()
+        val linkItems = ArrayList<BundleLinks.Item>()
         val notes = ArrayList(skipped)
         val used = ArrayList<SteamSession.Depot>()
         // The depots are read together, a few at a time: one after another, each key and file list waited for the last.
@@ -203,7 +207,7 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
         val pool = java.util.concurrent.Executors.newFixedThreadPool(depots.size.coerceIn(1, 4)) { r -> Thread(r, "mlr-steam-depot").apply { isDaemon = true } }
         val reads = try {
             depots.map { part -> pool.submit<Read> { readDepot(part, servers, cacheDir).also { prep?.progress(got.incrementAndGet().toLong(), depots.size.toLong()) } } }
-                .map { GogSession.awaitOrCancel(it, prep) }
+                .map { awaitOrCancel(it, prep) }
         } finally {
             pool.shutdownNow()
         }
@@ -221,7 +225,7 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
                 when {
                     flags.contains(EDepotFileFlag.Directory) -> folders += path
                     flags.contains(EDepotFileFlag.Symlink) || !f.linkTarget.isNullOrEmpty() ->
-                        linkItems += ImageFs.Item(path, false, true, 0, false, 0, Unit, linkTarget = f.linkTarget ?: "")
+                        linkItems += BundleLinks.Item(path, false, 0, f.linkTarget ?: "")
                     else -> byPath[path] = StoreDownload.Item(path, f.totalSize,
                         // A file Steam lists without a hash carries zeros there: nothing to compare the whole file with.
                         f.fileHash.takeUnless { h -> h.all { it == 0.toByte() } } ?: ByteArray(0), d.id.toString(),

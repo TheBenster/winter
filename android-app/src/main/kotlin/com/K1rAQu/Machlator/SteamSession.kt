@@ -30,12 +30,10 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * EXPERIMENTAL (branch experimental/steam): a session with the Steam network through the JavaSteam library, as far as
- * the launcher needs it: signing in with a QR code, and the list of the account's games that have a macOS build.
- *
- * No Android classes here, so the same code runs in the PC test (tests/test_steam). Every call blocks; the launcher
- * calls them from a worker thread. Signing in is done by
- * scanning a code with the Steam mobile app or with a name and password the player types (passed to the library, never stored), and what is kept afterwards is the refresh token Steam issues.
+ * A session with the Steam network through the JavaSteam library, as far as the launcher needs it: signing in by a code
+ * scanned with the Steam app or with a name and password the player types (passed to the library, never stored; what is
+ * kept afterwards is the refresh token Steam issues), the list of the account's games that have a macOS build, and the
+ * file lists and chunks of a depot. No Android classes. Every call blocks: from a worker thread only.
  */
 class SteamSession(private val log: (String) -> Unit = {}) {
 
@@ -46,30 +44,10 @@ class SteamSession(private val log: (String) -> Unit = {}) {
                 /** Set when the depot is another app's, shared with this one (redistributables). */ val fromAppId: Int = 0)
 
     class Game(val appId: Int, val name: String, val type: String, val osList: String, val depots: List<Depot>,
-               /** Steam's "osextended": what the publisher declared beyond the platform, e.g. "macos64,macosapplesilicon". */
-               val osExtended: String = "",
-               /** The store's small picture of the game (231x87), as a path under [PICTURES]; "" when there is none. */
-               val picture: String = "",
                /** For an add-on (type "DLC"): the app id of the game it belongs to. */
                val parent: Int = 0) {
         val isGame: Boolean get() = type.equals("game", ignoreCase = true)
         val isAddOn: Boolean get() = type.equals("dlc", ignoreCase = true)
-        val pictureUrl: String? get() = if (picture.isEmpty()) null else "$PICTURES/$appId/$picture"
-        /**
-         * The processor of the macOS build as the publisher declared it to Steam: [MAC_ARM] when the build is marked
-         * for Apple silicon, [MAC_INTEL] when it is marked 64-bit only, [MAC_UNKNOWN] when nothing is declared (older
-         * games, as a rule made for Intel). A declaration, not a look at the executable.
-         */
-        val macProcessor: Int get() {
-            val flags = osExtended.split(',').map { it.trim() }
-            return when {
-                "macosapplesilicon" in flags -> MAC_ARM
-                "macos64" in flags -> MAC_INTEL
-                else -> MAC_UNKNOWN
-            }
-        }
-        /** Depots that hold macOS files (a depot with no platform named holds files for every platform). */
-        val macDepots: List<Depot> get() = depots.filter { "macos" in it.os.split(',') }
         /**
          * Whether there is a macOS build to download: a depot with a public file list that is for macOS, or - where
          * the game says it runs on macOS - for every platform. The game's word alone is not enough: of 171 games of
@@ -79,15 +57,6 @@ class SteamSession(private val log: (String) -> Unit = {}) {
             val listed = depots.filter { it.manifestId != 0L && it.dlcAppId == 0 }
             return listed.any { "macos" in it.os.split(',') } || ("macos" in osList.split(',') && listed.any { it.os.isEmpty() })
         }
-        /** What Steam says about the processor of the macOS build: "arm64", "x86_64", or "" when it says nothing. */
-        val macArch: String get() = macDepots.map { it.arch }.filter { it.isNotEmpty() }.distinct().joinToString(",")
-        /**
-         * What a download of the macOS build takes: the macOS depots and those for every platform, without add-ons,
-         * other apps' depots and language packs. A depot marked "english" is not a pack but the game itself (seen on
-         * Brawlhalla, whose only macOS depot is marked so: leaving it out showed the game as 0.0 GB). 0 = not known.
-         */
-        val macBytes: Long get() = (macDepots + depots.filter { it.os.isEmpty() })
-            .filter { (it.language.isEmpty() || it.language == "english") && it.dlcAppId == 0 && (it.fromAppId == 0 || it.fromAppId == appId) }.sumOf { it.bytes }
     }
 
     class SignedIn(val account: String, val refreshToken: String)
@@ -294,22 +263,7 @@ class SteamSession(private val log: (String) -> Unit = {}) {
         (if (token == null) cdn.downloadDepotChunkFuture(depotId, chunk, server, dest, key)
         else cdn.downloadDepotChunkFuture(depotId, chunk, server, dest, key, null, token)).get(timeoutSec, TimeUnit.SECONDS)
 
-    /** Steam's whole description of an app as text, for looking at what it holds (the PC probe prints it). */
-    fun appInfoText(appId: Int, timeoutSec: Long = 60): String {
-        val tokens = apps.picsGetAccessTokens(listOf(appId), emptyList()).toFuture().get(timeoutSec, TimeUnit.SECONDS).appTokens
-        val set = apps.picsGetProductInfo(listOf(PICSRequest(appId, tokens[appId] ?: 0L)), emptyList()).toFuture().get(timeoutSec, TimeUnit.SECONDS)
-        val out = java.io.ByteArrayOutputStream()
-        for (cb in set.results) cb.apps[appId]?.keyValues?.saveToStream(out, false)
-        return out.toString("UTF-8")
-    }
-
     companion object {
-        const val MAC_UNKNOWN = 0
-        const val MAC_INTEL = 1
-        const val MAC_ARM = 2
-        /** Where Steam serves the pictures of its store pages from. */
-        const val PICTURES = "https://shared.steamstatic.com/store_item_assets/steam/apps"
-
         // KeyValue.get() never returns null (it returns an "invalid" node), so absence is tested by name here.
         private fun child(kv: KeyValue?, name: String): KeyValue? = kv?.children?.firstOrNull { it.name.equals(name, ignoreCase = true) }
         private fun text(kv: KeyValue?, vararg path: String): String {
@@ -320,8 +274,7 @@ class SteamSession(private val log: (String) -> Unit = {}) {
 
         /**
          * Reads Steam's description of an app ("appinfo"). Null when it has no name (not readable by this session).
-         * Every game gets the public branch, its newest build (user, 2026-12-11: the launcher is general; 0.3.26 held
-         * Cyberpunk 2077 at the branch "2_5_old").
+         * The depots are those of the public branch.
          */
         fun game(appId: Int, kv: KeyValue): Game? {
             val name = text(kv, "common", "name")
@@ -335,8 +288,7 @@ class SteamSession(private val log: (String) -> Unit = {}) {
                     text(d, "manifests", "public", "gid").toLongOrNull() ?: 0L, text(d, "dlcappid").toIntOrNull() ?: 0,
                     text(d, "depotfromapp").toIntOrNull() ?: 0)
             }
-            return Game(appId, name, text(kv, "common", "type"), text(kv, "common", "oslist"), depots, text(kv, "common", "osextended"),
-                text(kv, "common", "small_capsule", "english").takeIf { p -> p.isNotEmpty() && !p.contains("..") && p.all { it.isLetterOrDigit() || it in "/._-" } } ?: "",
+            return Game(appId, name, text(kv, "common", "type"), text(kv, "common", "oslist"), depots,
                 text(kv, "common", "parent").toIntOrNull() ?: 0)
         }
     }

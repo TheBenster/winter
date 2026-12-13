@@ -15,29 +15,11 @@ import kotlin.math.max
  *
  * While a real controller is connected GameActivity hides the on-screen one, so the two never write at once.
  */
-class PhysicalGamepad(
-    /** The guide / home button of the controller (KEYCODE_BUTTON_MODE) was pressed. */
-    private val onModeButton: () -> Unit,
-) {
+class PhysicalGamepad {
     companion object {
-        private const val BTN_A = 0
-        private const val BTN_B = 1
-        private const val BTN_X = 2
-        private const val BTN_Y = 3
-        private const val BTN_LB = 4
-        private const val BTN_RB = 5
-        private const val BTN_L3 = 6
-        private const val BTN_R3 = 7
-        private const val BTN_UP = 8
-        private const val BTN_DOWN = 9
-        private const val BTN_LEFT = 10
-        private const val BTN_RIGHT = 11
-        private const val BTN_MENU = 12
-        private const val BTN_OPTIONS = 13
-        private const val HAT_MASK = (1 shl BTN_UP) or (1 shl BTN_DOWN) or (1 shl BTN_LEFT) or (1 shl BTN_RIGHT)
+        private const val HAT_MASK = (1 shl PadButtons.UP) or (1 shl PadButtons.DOWN) or (1 shl PadButtons.LEFT) or (1 shl PadButtons.RIGHT)
         private const val DEAD_ZONE = 0.12f
-        /** Turning slower than this (rad/s) is a hand that holds still. */
-        private const val GYRO_STILL = 0.03f
+        /** The left trigger pressed this far is aiming. */
         private const val AIM_HELD = 0.3f
 
         private fun hasPadSources(d: InputDevice): Boolean {
@@ -88,21 +70,21 @@ class PhysicalGamepad(
         }
 
         private fun buttonBit(keyCode: Int): Int = when (keyCode) {
-            KeyEvent.KEYCODE_BUTTON_A -> BTN_A
-            KeyEvent.KEYCODE_BUTTON_B -> BTN_B
-            KeyEvent.KEYCODE_BUTTON_X -> BTN_X
-            KeyEvent.KEYCODE_BUTTON_Y -> BTN_Y
-            KeyEvent.KEYCODE_BUTTON_L1 -> BTN_LB
-            KeyEvent.KEYCODE_BUTTON_R1 -> BTN_RB
-            KeyEvent.KEYCODE_BUTTON_THUMBL -> BTN_L3
-            KeyEvent.KEYCODE_BUTTON_THUMBR -> BTN_R3
-            KeyEvent.KEYCODE_DPAD_UP -> BTN_UP
-            KeyEvent.KEYCODE_DPAD_DOWN -> BTN_DOWN
-            KeyEvent.KEYCODE_DPAD_LEFT -> BTN_LEFT
-            KeyEvent.KEYCODE_DPAD_RIGHT -> BTN_RIGHT
-            KeyEvent.KEYCODE_BUTTON_START -> BTN_MENU
+            KeyEvent.KEYCODE_BUTTON_A -> PadButtons.A
+            KeyEvent.KEYCODE_BUTTON_B -> PadButtons.B
+            KeyEvent.KEYCODE_BUTTON_X -> PadButtons.X
+            KeyEvent.KEYCODE_BUTTON_Y -> PadButtons.Y
+            KeyEvent.KEYCODE_BUTTON_L1 -> PadButtons.LB
+            KeyEvent.KEYCODE_BUTTON_R1 -> PadButtons.RB
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> PadButtons.L3
+            KeyEvent.KEYCODE_BUTTON_THUMBR -> PadButtons.R3
+            KeyEvent.KEYCODE_DPAD_UP -> PadButtons.UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> PadButtons.DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> PadButtons.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> PadButtons.RIGHT
+            KeyEvent.KEYCODE_BUTTON_START -> PadButtons.MENU
             // Some controllers report their "back / view" button as BACK: it is the game's options button, not exit.
-            KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> BTN_OPTIONS
+            KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> PadButtons.OPTIONS
             else -> -1
         }
     }
@@ -133,10 +115,7 @@ class PhysicalGamepad(
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_L2 -> keyLt = down
             KeyEvent.KEYCODE_BUTTON_R2 -> keyRt = down
-            KeyEvent.KEYCODE_BUTTON_MODE -> {
-                if (down && event.repeatCount == 0) onModeButton()
-                return true
-            }
+            KeyEvent.KEYCODE_BUTTON_MODE -> return true  // the guide button: nothing in this game, nothing for the system
             else -> {
                 val bit = buttonBit(event.keyCode)
                 // Volume, media and other keys of a controller keep their system meaning.
@@ -189,10 +168,10 @@ class PhysicalGamepad(
         val hx = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hy = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
         var hat = 0
-        if (hx < -0.5f) hat = hat or (1 shl BTN_LEFT)
-        if (hx > 0.5f) hat = hat or (1 shl BTN_RIGHT)
-        if (hy < -0.5f) hat = hat or (1 shl BTN_UP)
-        if (hy > 0.5f) hat = hat or (1 shl BTN_DOWN)
+        if (hx < -0.5f) hat = hat or (1 shl PadButtons.LEFT)
+        if (hx > 0.5f) hat = hat or (1 shl PadButtons.RIGHT)
+        if (hy < -0.5f) hat = hat or (1 shl PadButtons.UP)
+        if (hy > 0.5f) hat = hat or (1 shl PadButtons.DOWN)
         hatMask = hat and HAT_MASK
         send()
         return true
@@ -202,25 +181,15 @@ class PhysicalGamepad(
     private var gyroY = 0f
 
     /**
-     * Aiming by turning the console ([GyroAim], rad/s as the player sees them): added to the right stick. A game ignores
-     * a stick near its centre, so even a slow turn starts above that. [aimOnly]: it does so only while the left trigger,
-     * the aim of a game played with a controller, is held.
+     * Aiming by turning the console ([GyroAim], rad/s as the player sees them): added to the right stick while the left
+     * trigger is held.
      */
-    fun gyro(yawRight: Float, pitchUp: Float, live: LiveSettings, aimOnly: Boolean) {
-        if (aimOnly && !keyLt && lt < AIM_HELD) {
-            if (gyroX == 0f && gyroY == 0f) return
-            gyroX = 0f
-            gyroY = 0f
-            send()
-            return
-        }
-        val k = live.gyroSens / 100f / ControlsEngine.GYRO_FULL_RATE
-        val x = yawRight * k * (if (live.gyroInvertX) -1f else 1f)
-        val y = pitchUp * k * (if (live.gyroInvertY) -1f else 1f)
-        val len = hypot(x, y)
-        val m = if (hypot(yawRight, pitchUp) < GYRO_STILL) 0f else (ControlsEngine.SWIPE_MIN_OUT + (1f - ControlsEngine.SWIPE_MIN_OUT) * len.coerceAtMost(1f)) / len
-        gyroX = x * m
-        gyroY = y * m
+    fun gyro(yawRight: Float, pitchUp: Float, live: LiveSettings) {
+        val aiming = keyLt || lt >= AIM_HELD
+        val (x, y) = if (aiming) GyroStick.of(yawRight, pitchUp, live.gyroSens, live.gyroInvertX, live.gyroInvertY) else 0f to 0f
+        if (x == gyroX && y == gyroY) return
+        gyroX = x
+        gyroY = y
         send()
     }
 

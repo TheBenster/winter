@@ -100,7 +100,7 @@ class WinterActivity : Activity() {
         hideBars()
         starting = false
         web?.onResume()
-        if (!GameRemoval.gameRunning(this)) StoreJob.resumeAfterGame(this)
+        if (!Winter.gameRunning(this)) StoreJob.resumeAfterGame(this)
         // The system's page for the files permission has no answer of its own: coming back is the answer.
         afterAccess?.let { then -> afterAccess = null; if (Environment.isExternalStorageManager()) then() }
         look()
@@ -117,7 +117,7 @@ class WinterActivity : Activity() {
     override fun onStop() {
         super.onStop()
         // The page's process holds memory the game can use: it is opened again when the player is back.
-        if (GameRemoval.gameRunning(this)) closePage()
+        if (Winter.gameRunning(this)) closePage()
     }
 
     override fun onDestroy() {
@@ -226,7 +226,7 @@ class WinterActivity : Activity() {
     private fun state(): JSONObject {
         val f = found
         val g = entry
-        val running = GameRemoval.gameRunning(this)
+        val running = Winter.gameRunning(this)
         val live = LiveSettings.load(this)
         val bounds = windowManager.maximumWindowMetrics.bounds
         val w = maxOf(bounds.width(), bounds.height())
@@ -242,7 +242,7 @@ class WinterActivity : Activity() {
             put("away", shortPath(away))
             put("game", if (f == null || g == null) JSONObject.NULL else JSONObject().apply {
                 val okVer = f.main.version == Winter.VERSION
-                val store = Winter.store(f.main)
+                val store = f.main.store
                 val okStore = store.equals("Steam", true)
                 val arm = f.main.arch.hasArm64
                 put("path", shortPath(f.main.appDir.parent ?: ""))
@@ -262,7 +262,7 @@ class WinterActivity : Activity() {
             put("drv", Winter.driverId(this@WinterActivity).takeIf { id -> drivers.any { it.id == id } } ?: "")
             put("gpu", gpu)
             put("sh", JSONObject().put("total", shaders.first).put("ready", shaders.second))
-            put("ctl", JSONObject().put("pad", live.padEnabled).put("gyro", live.gyroMode != ControlsEngine.GYRO_OFF).put("buzz", live.rumble))
+            put("ctl", JSONObject().put("pad", live.padEnabled).put("gyro", live.gyro).put("buzz", live.rumble))
             put("saves", saves)
             put("log", log != null)
             put("licences", JSONArray(licences))
@@ -299,7 +299,7 @@ class WinterActivity : Activity() {
         val parent = parent()
         return JSONObject().put("auth", s.auth.name).put("busy", s.busyText).put("error", s.error ?: JSONObject.NULL)
             .put("qr", if (qrRows.length() > 0) qrRows else JSONObject.NULL).put("mailed", s.codeMailedTo).put("wrong", s.codeWasWrong)
-            .put("loading", s.refreshing).put("parent", shortPath(parent.path)).put("free", DmgInstallUi.freeBytes(parent))
+            .put("loading", s.refreshing).put("parent", shortPath(parent.path)).put("free", Winter.freeBytes(parent))
             .put("there", game != null && StoreJob.destFor(this, "steam", Winter.STEAM_APP.toString(), parent, game.name, "The Long Dark").isDirectory)
             .put("sets", JSONArray().apply {
                 if (game == null) return@apply
@@ -411,7 +411,7 @@ class WinterActivity : Activity() {
             "toggle" -> LiveSettings.load(this).let { s ->
                 when (v) {
                     "pad" -> s.padEnabled = !s.padEnabled
-                    "gyro" -> s.gyroMode = if (s.gyroMode == ControlsEngine.GYRO_OFF) ControlsEngine.GYRO_MARKED else ControlsEngine.GYRO_OFF
+                    "gyro" -> s.gyro = !s.gyro
                     "buzz" -> s.rumble = !s.rumble
                 }
                 s.save(this)
@@ -447,7 +447,7 @@ class WinterActivity : Activity() {
     }
 
     private fun idle(): Boolean {
-        if (!GameRemoval.gameRunning(this)) return true
+        if (!Winter.gameRunning(this)) return true
         toast("Close the game first", "Сначала закройте игру")
         return false
     }
@@ -472,7 +472,7 @@ class WinterActivity : Activity() {
     private var starting = false  // a start is on its way: a second press does nothing
 
     private fun play(part: String) {
-        if (GameRemoval.gameRunning(this)) {
+        if (Winter.gameRunning(this)) {
             startActivity(Intent(this, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             return
         }
@@ -630,7 +630,7 @@ class WinterActivity : Activity() {
     private fun applySaves() {
         if (!idle()) return SaveArchive.deleteTree(staging())
         runCatching {
-            SaveArchive.backup(home(), SavesUi.backupDir(this, entry!!.id), archiveInfo())
+            SaveArchive.backup(home(), Winter.backupDir(this, entry!!.id), archiveInfo())
             SaveArchive.replaceSaves(home(), staging())
         }.onSuccess { toast("The saves are imported", "Сохранения загружены") }
             .onFailure { e -> toast("Not imported: ${e.message}", "Не загружено: ${e.message}") }

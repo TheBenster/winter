@@ -8,11 +8,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The store's and the downloads' log lines (MLR_STEAM, MLR_GOG, MLR_STORE): to logcat, and to
- * Android/data/<package>/files/logs/store_<date>.log, which adb can read without root.
- *
- * Why the file (0.1.58): a failed Frostpunk 2 download of 2026-12-06 left nothing to read. On the OPPO phone logcat's
- * main buffer is 256 KiB, and the system's own lines pushed the store's out within two minutes.
+ * The log lines of Steam and the download (MLR_STEAM, MLR_STORE): to logcat, which keeps them for minutes, and to
+ * Android/data/<package>/files/logs/store_<date>.log.
  */
 object StoreLog {
     @Volatile private var dir: File? = null

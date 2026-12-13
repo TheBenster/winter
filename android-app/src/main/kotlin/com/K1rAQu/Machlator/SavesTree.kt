@@ -6,7 +6,7 @@ import java.io.File
  * What [SavesDocumentsProvider] shows the system's Files app (2026-12-08), without Android classes so that the PC
  * test (tests/test_library/run_save_archive_test.py) covers it.
  *
- * Document ids: [ROOT_ID] is the root ("Machlator"); "<key>" is a game's folder, where key is
+ * Document ids: [ROOT_ID] is the root ("Winter"); "<key>" is a game's folder, where key is
  * [GameLibrary.safeId] of its bundle id and the folder is files/games/<key>/data/home (the game's HOME); "<key>/<rel>"
  * is a file or folder under that HOME. Nothing outside a HOME can be named: ids are checked segment by segment, and
  * the resolved file must stay inside the canonical HOME (a link pointing out of it is refused).

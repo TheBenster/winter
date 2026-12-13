@@ -30,10 +30,10 @@ constexpr const char* kBundleExe = "steam_api";
 
 std::atomic<uint32_t> g_app_id{305620};  // The Long Dark
 bool g_stub_on = false;
-std::string g_game_dir;  // the folder that holds the .app (machlator_steam_dlc.txt is looked for there)
+std::string g_game_dir;  // the folder that holds the .app (winter_dlc.txt is looked for there)
 
 // DLC the game is told it owns (ISteamApps::GetDLCCount / BGetDLCDataByIndex). Default: The Long Dark's
-// "Tales from the Far Territory" (app 2091330). machlator_steam_dlc.txt next to the .app replaces the list:
+// "Tales from the Far Territory" (app 2091330). winter_dlc.txt next to the .app replaces the list (machlator_steam_dlc.txt, the name before 0.4.4, when there is none):
 // one "<appid> <name>" per line, '#' starts a comment.
 struct Dlc {
     uint32_t app_id;
@@ -43,8 +43,12 @@ std::vector<Dlc> g_dlc = {{2091330, "Tales from the Far Territory"}};
 
 void load_dlc_file() {
     if (g_game_dir.empty()) return;
-    const std::string path = g_game_dir + "/machlator_steam_dlc.txt";
+    std::string path = g_game_dir + "/winter_dlc.txt";
     std::ifstream f(path);
+    if (!f) {
+        path = g_game_dir + "/machlator_steam_dlc.txt";
+        f.open(path);
+    }
     if (!f) return;
     std::vector<Dlc> list;
     std::string line;

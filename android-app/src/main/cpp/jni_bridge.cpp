@@ -1,8 +1,6 @@
 #include <android/native_window_jni.h>
-#include <dirent.h>
 #include <jni.h>
 #include <pthread.h>
-#include <sched.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -16,17 +14,12 @@
 #include "darwin/darwin_crt.hpp"
 #include "frameworks/frameworks_core.hpp"
 #include "frameworks/host_net.hpp"
-#include "game/game_profile.hpp"
 #include "game/game_runner.hpp"
-#include "graphics/framegen/lsfg_host.hpp"
 #include "graphics/metal/compile_governor.hpp"
 #include "graphics/metal/metal_api.hpp"
-#include "graphics/nn/nn_vk.hpp"
 #include "graphics/vulkan/gpu_turbo.hpp"
 #include "graphics/vulkan/perf_hint.hpp"
 #include "graphics/vulkan/vk_context.hpp"
-#include "vfs/net_crypto.hpp"
-#include "vfs/net_vfs.hpp"
 
 #include <vector>
 
@@ -41,18 +34,9 @@ std::string jstring_to_std(JNIEnv* env, jstring s) {
     return out;
 }
 
-// Game setting "Disable Discord SDK" (MachlatorJni.nativeSetDiscordStub, before nativeRunGame).
+// What answers the game's Discord and Steam libraries (before nativeRunGame).
 bool g_discord_stub = true;
-// Game setting "Steam offline stub" (MachlatorJni.nativeSetSteamOfflineStub, before nativeRunGame).
 bool g_steam_offline_stub = false;
-// Game setting "HDR output" (MachlatorJni.nativeSetHdrOutput, before nativeRunGame): RunnerConfig::hdr_output.
-bool g_hdr_output = false;
-// Game setting "Mac's network address" (MachlatorJni.nativeSetMacAddress, before nativeRunGame): RunnerConfig::mac_address.
-std::string g_mac_address;
-// Debug switch "Split large indexed draws" (MachlatorJni.nativeSetIndexedDrawSplit, before nativeRunGame):
-// RunnerConfig::split_indexed_draws, 0 = Auto, 1 = Off, 2 = On.
-uint32_t g_split_indexed_draws = 0;
-
 // The rumble motors for CoreHaptics: MachlatorJni.vibrate(left, right, durationMs), called from the runtime's haptics
 // mixer thread (attached to the VM once; that thread lives as long as the process).
 JavaVM* g_vm = nullptr;
@@ -403,27 +387,6 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetSteamOfflineStub(JNIEnv* /*env*/
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetHdrOutput(JNIEnv* /*env*/, jclass /*clazz*/, jboolean on) {
-    g_hdr_output = (on == JNI_TRUE);
-    machlator::game::set_hdr_output_setting(g_hdr_output);  // the overlay's switch while the game runs
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetMacAddress(JNIEnv* env, jclass /*clazz*/, jstring address) {
-    g_mac_address = jstring_to_std(env, address);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetIndexedDrawSplit(JNIEnv* /*env*/, jclass /*clazz*/, jint mode) {
-    g_split_indexed_draws = (mode == 1 || mode == 2) ? static_cast<uint32_t>(mode) : 0;
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetPipelinesNoWait(JNIEnv* /*env*/, jclass /*clazz*/, jboolean on) {
-    machlator::gfx::metal::set_render_pipelines_no_wait(on == JNI_TRUE);
-}
-
-extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetVibrator(JNIEnv* env, jclass clazz, jboolean present) {
     if (present != JNI_TRUE) {
         machlator::frameworks::set_haptics_sink(nullptr);
@@ -472,33 +435,16 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeRunGame(
     jstring game_root,
     jstring data_dir,
     jstring log_path,
-    jint alarm_seconds,
-    jboolean debug_log,
-    jboolean shader_debug,
-    jboolean pso_warmup_only,
     jstring vk_driver_dir,
     jstring vk_driver_lib,
-    jstring tu_debug,
     jint gpu_turbo,
-    jboolean pso_warmup,
-    jboolean perf_diagnostics,
-    jstring tu_autotune_algo,
-    jstring ir3_shader_debug,
-    jstring lsfg_dll,
-    jint frame_gen,
-    jint fg_flow_percent,
-    jboolean fg_performance,
     jfloat display_hz,
-    jint ab_flags,
-    jboolean gpu_breadcrumbs,
-    jstring profile_id,
     jstring app_bundle_dir,
     jstring exe_path,
     jstring bundle_id) {
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
 
     machlator::game::RunnerConfig cfg;
-    cfg.profile_id = jstring_to_std(env, profile_id);
     cfg.app_bundle_dir = jstring_to_std(env, app_bundle_dir);
     cfg.exe_path = jstring_to_std(env, exe_path);
     cfg.bundle_id = jstring_to_std(env, bundle_id);
@@ -508,34 +454,16 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeRunGame(
     cfg.window = window;
     cfg.width = width > 0 ? static_cast<uint32_t>(width) : 1920;
     cfg.height = height > 0 ? static_cast<uint32_t>(height) : 1080;
-    cfg.alarm_seconds = alarm_seconds > 0 ? static_cast<uint32_t>(alarm_seconds) : 0;
-    cfg.run_loop_max_ms = (cfg.alarm_seconds > 0) ? 3000 : 0;
     cfg.redirect_stdio_to_log = true;
-    cfg.min_log_level = (debug_log == JNI_TRUE) ? machlator::LogLevel::Debug : machlator::LogLevel::Info;
-    cfg.shader_debug = (shader_debug == JNI_TRUE);
-    cfg.pso_warmup_only = (pso_warmup_only == JNI_TRUE);
     cfg.vk_driver_dir = jstring_to_std(env, vk_driver_dir);
     cfg.vk_driver_lib = jstring_to_std(env, vk_driver_lib);
-    cfg.tu_debug = jstring_to_std(env, tu_debug);
-    cfg.tu_autotune_algo = jstring_to_std(env, tu_autotune_algo);
-    cfg.ir3_shader_debug = jstring_to_std(env, ir3_shader_debug);
     cfg.gpu_turbo = (gpu_turbo >= machlator::gfx::vk::kGpuTurboOff && gpu_turbo <= machlator::gfx::vk::kGpuTurboKeepAwake)
                         ? static_cast<int>(gpu_turbo)
                         : machlator::gfx::vk::kGpuTurboOff;
-    cfg.pso_warmup = (pso_warmup == JNI_TRUE);
-    cfg.perf_diagnostics = (perf_diagnostics == JNI_TRUE);
-    cfg.gpu_breadcrumbs = (gpu_breadcrumbs == JNI_TRUE);
+    cfg.pso_warmup = true;
     cfg.discord_stub = g_discord_stub;
     cfg.steam_offline_stub = g_steam_offline_stub;
-    cfg.hdr_output = g_hdr_output;
-    cfg.mac_address = g_mac_address;
-    cfg.split_indexed_draws = g_split_indexed_draws;
-    cfg.lsfg_dll = jstring_to_std(env, lsfg_dll);
-    cfg.frame_gen = (frame_gen == 2 || frame_gen == 3) ? static_cast<uint32_t>(frame_gen) : 0;
-    cfg.fg_flow_percent = fg_flow_percent >= 25 && fg_flow_percent <= 100 ? static_cast<uint32_t>(fg_flow_percent) : 50;
-    cfg.fg_performance = (fg_performance == JNI_TRUE);
     cfg.display_hz = display_hz;
-    cfg.ab_flags = static_cast<uint32_t>(ab_flags) & machlator::game::RunnerConfig::kAbKnown;
 
     // The phone's language and region (java.util.Locale.getDefault(), a BCP 47 tag such as "ru-RU") for the game's
     // NSLocale / CFLocale: the runtime reads it from MACHLATOR_LOCALE and knows nothing of Java.
@@ -554,14 +482,6 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeRunGame(
         ANativeWindow_release(window);
     }
     return static_cast<jint>(ret);
-}
-
-// The game library's question "is there a profile for this bundle?": the profile's id for a CFBundleIdentifier, ""
-// when none is built in. Callable in the launcher process (nothing of the runtime is started).
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeProfileForBundle(JNIEnv* env, jclass /*clazz*/, jstring bundle_id) {
-    machlator::game::GameProfile* profile = machlator::game::find_profile(jstring_to_std(env, bundle_id));
-    return env->NewStringUTF(profile ? profile->id() : "");
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -583,22 +503,6 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetPerfStats(
         static_cast<jlong>(ps.gpu_queue_busy_ns),  // [6] cumulative GPU busy time seen from the CPU, ns (always)
     };
     env->SetLongArrayRegion(out_stats, 0, n < 7 ? n : 7, vals);
-}
-
-// Full-HUD "Pipelines" row: numbers into out (layout in MachlatorJni.nativeGetPipelineStats), the name of the last
-// pipeline compiled from scratch as the result.
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetPipelineStats(JNIEnv* env, jclass /*clazz*/, jlongArray out) {
-    machlator::gfx::metal::PipelineHudStats s{};
-    machlator::gfx::metal::get_pipeline_hud_stats(s);
-    const jsize n = out ? env->GetArrayLength(out) : 0;
-    jlong vals[11] = {
-        s.building_gfx, s.building_cs, static_cast<jlong>(s.queue_urgent), static_cast<jlong>(s.queue_background),
-        static_cast<jlong>(s.done_cached), static_cast<jlong>(s.done_compiled), static_cast<jlong>(s.translated),
-        static_cast<jlong>(s.waits), static_cast<jlong>(s.wait_ns), static_cast<jlong>(s.skips), s.last_ms_x10,
-    };
-    if (n > 0) env->SetLongArrayRegion(out, 0, n < 11 ? n : 11, vals);
-    return env->NewStringUTF(s.last_name);
 }
 
 // On-screen controller -> virtual GCController (runtime/frameworks). Sticks: -1..1 with +y up.
@@ -624,80 +528,12 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetGamepadState(
     machlator::frameworks::set_virtual_gamepad_state(st);
 }
 
-// Touch scheme (TouchControlsView) -> AppKit mouse / keyboard events for the game's GameView (runtime/frameworks).
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeMouseMove(JNIEnv* /*env*/, jclass /*clazz*/, jfloat dx, jfloat dy) {
-    machlator::frameworks::push_mouse_move_relative(dx, dy);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeMouseMoveTo(JNIEnv* /*env*/, jclass /*clazz*/, jfloat nx, jfloat ny) {
-    machlator::frameworks::push_mouse_move_absolute(nx, ny);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeMouseButton(JNIEnv* /*env*/, jclass /*clazz*/, jint button, jboolean down) {
-    machlator::frameworks::push_mouse_button(static_cast<int>(button), down == JNI_TRUE);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeMouseScroll(JNIEnv* /*env*/, jclass /*clazz*/, jfloat dx, jfloat dy) {
-    machlator::frameworks::push_mouse_scroll(dx, dy);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeKey(JNIEnv* /*env*/, jclass /*clazz*/, jint mac_key_code, jboolean down) {
-    machlator::frameworks::push_key(static_cast<uint16_t>(mac_key_code), down == JNI_TRUE);
-}
-
-// Text committed by the Android keyboard (InputConnection.commitText): any script, one key press per character.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeText(JNIEnv* env, jclass /*clazz*/, jstring text) {
-    if (!text) return;
-    const char* utf = env->GetStringUTFChars(text, nullptr);
-    if (!utf) return;
-    // GetStringUTFChars gives modified UTF-8 (characters outside the BMP as two 3-byte surrogates): rebuild them.
-    std::string s(utf);
-    env->ReleaseStringUTFChars(text, utf);
-    std::string out;
-    out.reserve(s.size());
-    for (size_t i = 0; i < s.size();) {
-        const auto b = [&](size_t k) { return static_cast<uint8_t>(s[k]); };
-        if (i + 5 < s.size() && b(i) == 0xED && (b(i + 1) & 0xF0) == 0xA0 && b(i + 3) == 0xED &&
-            (b(i + 4) & 0xF0) == 0xB0) {
-            const uint32_t hi = 0xD000 | ((b(i + 1) & 0x3F) << 6) | (b(i + 2) & 0x3F);
-            const uint32_t lo = 0xD000 | ((b(i + 4) & 0x3F) << 6) | (b(i + 5) & 0x3F);
-            const uint32_t cp = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
-            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-            i += 6;
-        } else {
-            out.push_back(s[i++]);
-        }
-    }
-    machlator::frameworks::push_text(out);
-}
-
-extern "C" JNIEXPORT jint JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetCursorMode(JNIEnv* /*env*/, jclass /*clazz*/) {
-    return static_cast<jint>(machlator::frameworks::cursor_mode());
-}
-
-// The game's swapchain is HDR10 now: GameActivity switches its window to the HDR color mode while it is.
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeIsHdrOutput(JNIEnv* /*env*/, jclass /*clazz*/) {
-    return machlator::gfx::metal::hdr_output_on() ? JNI_TRUE : JNI_FALSE;
-}
-
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetAppFocused(JNIEnv* /*env*/, jclass /*clazz*/, jboolean focused) {
     machlator::frameworks::set_app_focused(focused == JNI_TRUE);
     // In the background the process may be killed at any time: write out what the pipeline cache gained.
     if (focused != JNI_TRUE) {
         machlator::gfx::metal::on_app_background();
-        machlator::vfs::flush();  // a game run from a PC: which cache blocks are present
     }
 }
 
@@ -705,22 +541,6 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetAppFocused(JNIEnv* /*env*/, jcla
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeTrimMemory(JNIEnv* /*env*/, jclass /*clazz*/, jint level) {
     machlator::gfx::metal::on_memory_trim(static_cast<int>(level));
-}
-
-// The game panel's Debug "Frame probe": the next frame is probed (works without the Debug tab's diagnostics).
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeRequestFrameProbe(JNIEnv* env, jclass /*clazz*/, jstring label,
-                                                               jstring log_dir) {
-    auto get = [env](jstring s) {
-        std::string out;
-        if (!s) return out;
-        if (const char* c = env->GetStringUTFChars(s, nullptr)) {
-            out = c;
-            env->ReleaseStringUTFChars(s, c);
-        }
-        return out;
-    };
-    return machlator::gfx::metal::request_frame_probe(get(label), get(log_dir)) ? JNI_TRUE : JNI_FALSE;
 }
 
 // The player quits: the game is asked to end (frameworks::request_app_quit); nativeQuitState() is 2 when it has.
@@ -733,22 +553,11 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeQuitState(JNIEnv* /*env*/, jclass /
     return static_cast<jint>(machlator::frameworks::app_quit_state());
 }
 
-// Orderly exit (Back twice, or the game returned): pipeline cache and log reach the disk before the launcher kills
+// Orderly exit (Back twice, or the game returned): pipeline cache and log reach the disk before the launcher ends
 // the process. Blocks for the duration of the cache write; call it off the UI thread.
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeShutdown(JNIEnv* /*env*/, jclass /*clazz*/) {
     machlator::gfx::metal::shutdown_flush();
-    machlator::vfs::flush();
-}
-
-// --- In-game settings panel: values changed while the game runs ---------------------------------------------------
-
-
-// Implementation of the game's MetalFX temporal upscaler: 0 = ours, 1 = SGSR 2, 2 = FSR 3.1, 3 = FSR 4 (FSR 3.1 + the
-// INT8 network). Before or while the game runs.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetMtlfxUpscaler(JNIEnv* /*env*/, jclass /*clazz*/, jint impl) {
-    machlator::gfx::metal::set_mtlfx_upscaler(impl >= 1 && impl <= 3 ? static_cast<uint32_t>(impl) : 0u);
 }
 
 // The present-time spatial upscaler of a game without a MetalFX upscaler: 0 = bilinear, 1 = AMD FSR 1, 2 = SGSR 1;
@@ -758,72 +567,6 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetPresentUpscaler(JNIEnv* /*env*/,
                                                                  jint sharpness_pct) {
     machlator::gfx::metal::set_present_upscaler(mode >= 1 && mode <= 2 ? static_cast<uint32_t>(mode) : 0u,
                                                 static_cast<float>(sharpness_pct) / 100.0f);
-}
-
-// FSR 4's network: the package the launcher installed ("" = none) and the benchmark mode (random weights, picture
-// unchanged). Before or while the game runs; the package is read and checked at once (MLR_FSR4 lines).
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetFsr4(JNIEnv* env, jclass /*clazz*/, jstring path, jboolean benchmark) {
-    std::string p;
-    if (path) {
-        const char* c = env->GetStringUTFChars(path, nullptr);
-        if (c) {
-            p = c;
-            env->ReleaseStringUTFChars(path, c);
-        }
-    }
-    machlator::gfx::nn::set_config(p, benchmark == JNI_TRUE);
-}
-
-// Why FSR 4 fell back to FSR 3.1 the last time ("" while it runs or was not asked for).
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetFsr4Reason(JNIEnv* env, jclass /*clazz*/) {
-    const machlator::gfx::nn::Status st = machlator::gfx::nn::status();
-    return env->NewStringUTF(st.state == machlator::gfx::nn::kStateFallback ? st.reason.c_str() : "");
-}
-
-// out[0] = 1 when the game used the MetalFX temporal upscaler within the last 2 s, out[1] = implementation that ran
-// (0 ours, 1 SGSR 2, 2 FSR 3.1, 3 FSR 4), out[2..5] = its frame width, height -> output width, height. With room for 9:
-// out[6] = FSR 4 state (0 not running, 1 the network runs, 2 fell back to FSR 3.1: nativeGetFsr4Reason), out[7] = the
-// network's GPU time in microseconds (recent average, 0 = not measured yet), out[8] = conv path (0 not chosen yet /
-// calibrating, 1 dot = OpSDot, 2 plain); + 16 when the weights are the benchmark's random ones.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetMtlfxState(JNIEnv* env, jclass /*clazz*/, jintArray out) {
-    if (!out || env->GetArrayLength(out) < 6) return;
-    machlator::gfx::metal::MtlfxUpscaleState st;
-    machlator::gfx::metal::get_mtlfx_upscale_state(st);
-    const jint vals[6] = {
-        st.active ? 1 : 0,          static_cast<jint>(st.impl),  static_cast<jint>(st.in_w),
-        static_cast<jint>(st.in_h), static_cast<jint>(st.out_w), static_cast<jint>(st.out_h),
-    };
-    env->SetIntArrayRegion(out, 0, 6, vals);
-    if (env->GetArrayLength(out) < 9) return;
-    const machlator::gfx::nn::Status nn = machlator::gfx::nn::status();
-    const jint nv[3] = {static_cast<jint>(nn.state), static_cast<jint>(nn.avg_us),
-                        static_cast<jint>(nn.path + (nn.benchmark ? 16 : 0))};
-    env->SetIntArrayRegion(out, 6, 3, nv);
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetGpuTurbo(JNIEnv* /*env*/, jclass /*clazz*/, jint mode) {
-    return machlator::gfx::vk::set_gpu_turbo(static_cast<int>(mode)) ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" void darwin_set_reported_memory(uint64_t bytes);  // runtime/darwin/darwin_sysctl_env.cpp
-
-// Launcher setting "memory the game sees", in MiB; 0 = the device's real RAM. Call before nativeRunGame.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetReportedMemoryMb(JNIEnv* /*env*/, jclass /*clazz*/, jint mb) {
-    darwin_set_reported_memory(mb > 0 ? static_cast<uint64_t>(mb) << 20 : 0);
-}
-
-// The screen the game sees gets another size while it runs (in-game "widescreen" switch).
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetDisplaySize(JNIEnv* /*env*/, jclass /*clazz*/, jint width,
-                                                              jint height) {
-    if (width > 0 && height > 0) {
-        machlator::frameworks::request_display_resize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
-    }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -836,7 +579,7 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetThermalGuard(JNIEnv* /*env*/, jc
     machlator::gfx::metal::set_thermal_guard(on == JNI_TRUE);
 }
 
-// Shader compiling (game settings): 0 fast, 1 balanced, 2 quiet (gfx::metal::compile_gov); before nativeRunGame.
+// Shader compiling: 0 fast, 1 balanced, 2 quiet (gfx::metal::compile_gov); before nativeRunGame.
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetCompileMode(JNIEnv* /*env*/, jclass /*clazz*/, jint mode) {
     machlator::gfx::metal::compile_gov::set_mode(mode);
@@ -848,7 +591,7 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetCpuTemp(JNIEnv* /*env*/, jclass 
     machlator::gfx::metal::compile_gov::set_cpu_temp(celsius);
 }
 
-// Arguments of the game's store for the next start (game::set_store_args); before nativeRunGame.
+// Arguments for the program of the next start (game::set_store_args); before nativeRunGame.
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetStoreArgs(JNIEnv* env, jclass /*clazz*/, jobjectArray args) {
     std::vector<std::string> out;
@@ -861,57 +604,10 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetStoreArgs(JNIEnv* env, jclass /*
     machlator::game::set_store_args(std::move(out));
 }
 
-// The bundle's launch script as the launcher read it (game::set_launch_script): arguments, "KEY=VALUE" variables and the
-// working folder ("" = none); before nativeRunGame.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetLaunchScript(JNIEnv* env, jclass /*clazz*/, jobjectArray args,
-                                                           jobjectArray vars, jstring cwd) {
-    auto read = [env](jobjectArray a) {
-        std::vector<std::string> out;
-        const jsize n = a ? env->GetArrayLength(a) : 0;
-        for (jsize i = 0; i < n; ++i) {
-            auto s = static_cast<jstring>(env->GetObjectArrayElement(a, i));
-            out.push_back(jstring_to_std(env, s));
-            if (s) env->DeleteLocalRef(s);
-        }
-        return out;
-    };
-    std::vector<std::pair<std::string, std::string>> kv;
-    for (const std::string& s : read(vars)) {
-        const size_t eq = s.find('=');
-        if (eq != std::string::npos && eq > 0) kv.emplace_back(s.substr(0, eq), s.substr(eq + 1));
-    }
-    machlator::game::set_launch_script(read(args), std::move(kv), jstring_to_std(env, cwd));
-}
-
-// "Do not wait for shader compiles" (gfx::metal::set_async_compute); before or while the game runs.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetAsyncCompute(JNIEnv* /*env*/, jclass /*clazz*/, jboolean on) {
-    machlator::gfx::metal::set_async_compute(on == JNI_TRUE);
-}
-
 // Low latency without frame generation (gfx::metal::set_low_latency); before or while the game runs.
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetLowLatency(JNIEnv* /*env*/, jclass /*clazz*/, jboolean on) {
     machlator::gfx::metal::set_low_latency(on == JNI_TRUE);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetPresentUnlocked(JNIEnv* /*env*/, jclass /*clazz*/, jboolean on) {
-    machlator::gfx::metal::set_present_unlocked(on == JNI_TRUE);
-}
-
-// The game's own frame generation (gfx::metal::set_game_fg): generator 0 auto, 1 camera, 2 motion vectors, 3 LSFG,
-// 4 AMD FSR 3.1. Before or while the game runs.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetGameFg(JNIEnv* /*env*/, jclass /*clazz*/, jint engine) {
-    machlator::gfx::metal::set_game_fg(engine < 0 ? 0u : static_cast<uint32_t>(engine));
-}
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetGameFgStatus(JNIEnv* env, jclass /*clazz*/) {
-    // ASCII and Cyrillic literals plus ASCII reasons: valid (modified) UTF-8.
-    return env->NewStringUTF(machlator::gfx::metal::game_fg_status_text().c_str());
 }
 
 // ADPF performance hint session (gfx::vk::perf_hint): 0 = off, 1 = on, 2 = on + prefer power efficiency.
@@ -944,154 +640,11 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeLogLine(JNIEnv* env, jclass /*clazz
     MLR_LOGI("MLR_UI", "%s", jstring_to_std(env, text).c_str());
 }
 
-// The game's config variables, through the active game profile (runtime/game/game_profile.hpp; without a profile
-// every call reports "not available"). type: 1 bool, 2 int, 3 float (a hint, used only for a variable of an unlisted
-// class); mode: 0 = the value itself, 1 = the game's own value times `value`.
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGameVarsReady(JNIEnv* /*env*/, jclass /*clazz*/) {
-    machlator::game::GameProfile* profile = machlator::game::active_profile();
-    return profile && profile->vars_ready() ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGameVarSet(JNIEnv* env, jclass /*clazz*/, jstring group, jstring name,
-                                                          jint type, jint mode, jfloat value) {
-    namespace cg = machlator::game;
-    cg::GameProfile* profile = cg::active_profile();
-    if (!profile) return JNI_FALSE;
-    const std::string g = jstring_to_std(env, group), n = jstring_to_std(env, name);
-    return profile->var_set(g.c_str(), n.c_str(), static_cast<cg::GameVarType>(type),
-                            mode == 1 ? cg::GameVarMode::Scale : cg::GameVarMode::Absolute, value)
-               ? JNI_TRUE
-               : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGameVarReset(JNIEnv* env, jclass /*clazz*/, jstring group,
-                                                            jstring name) {
-    machlator::game::GameProfile* profile = machlator::game::active_profile();
-    if (!profile) return JNI_FALSE;
-    const std::string g = jstring_to_std(env, group), n = jstring_to_std(env, name);
-    return profile->var_reset(g.c_str(), n.c_str()) ? JNI_TRUE : JNI_FALSE;
-}
-
-// out[0] = current value, out[1] = the game's value (differs from out[0] under an override), out[2] = 1 overridden.
-// Returns false when the variable is not available (unknown build, not registered, config system not created yet).
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGameVarGet(JNIEnv* env, jclass /*clazz*/, jstring group, jstring name,
-                                                          jint type, jfloatArray out) {
-    namespace cg = machlator::game;
-    cg::GameProfile* profile = cg::active_profile();
-    if (!profile) return JNI_FALSE;
-    const std::string g = jstring_to_std(env, group), n = jstring_to_std(env, name);
-    const cg::GameVarValue v = profile->var_get(g.c_str(), n.c_str(), static_cast<cg::GameVarType>(type));
-    if (!v.found) return JNI_FALSE;
-    if (out && env->GetArrayLength(out) >= 3) {
-        const jfloat vals[3] = {v.current, v.game, v.overridden ? 1.0f : 0.0f};
-        env->SetFloatArrayRegion(out, 0, 3, vals);
-    }
-    return JNI_TRUE;
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetFrameGen(JNIEnv* /*env*/, jclass /*clazz*/, jint multiplier,
-                                                           jint flow_percent, jboolean performance) {
-    machlator::gfx::framegen::set_live(multiplier > 0 ? static_cast<uint32_t>(multiplier) : 0,
-                                       flow_percent > 0 ? static_cast<uint32_t>(flow_percent) : 50,
-                                       performance == JNI_TRUE);
-}
-
 // The display's refresh rate changed while the game runs (the activity polls Display.refreshRate): frame pacing
 // (game frame generation, its battery saver, LSFG) follows it. The rate the game itself is told does not change.
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetDisplayRate(JNIEnv* /*env*/, jclass /*clazz*/, jfloat hz) {
     machlator::gfx::framegen::set_display_hz(hz);
-}
-
-// The screen's HDR capabilities (Display.getHdrCapabilities), before nativeRunGame: logged when the game first asks
-// NSScreen for its EDR headroom. `types`: bit (HdrCapabilities type - 1) per supported type.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetDisplayHdr(JNIEnv* /*env*/, jclass /*clazz*/, jint types,
-                                                           jfloat max_nits, jfloat max_avg_nits, jfloat min_nits) {
-    machlator::frameworks::set_display_hdr(static_cast<uint32_t>(types), max_nits, max_avg_nits, min_nits);
-}
-
-// Which engine makes the frames of frame generation at present (gfx::metal::set_present_fg_engine): 0 = LSFG, 1 = the
-// built-in AMD FSR 3.1 frame generation. Before the game starts (the runner then sizes the swapchain for it) or while
-// it runs.
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetFrameGenEngine(JNIEnv* /*env*/, jclass /*clazz*/, jint engine) {
-    machlator::gfx::metal::set_present_fg_engine(engine == 1 ? 1u : 0u);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetFsrUiFix(JNIEnv* /*env*/, jclass /*clazz*/, jboolean hudless,
-                                                         jboolean shader_guard) {
-    machlator::gfx::metal::set_present_fg_fsr_ui(hudless == JNI_TRUE, shader_guard == JNI_TRUE);
-}
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetFrameGenStatus(JNIEnv* env, jclass /*clazz*/) {
-    // Built from ASCII and Cyrillic literals plus the engine's ASCII reason: valid (modified) UTF-8. The line of the
-    // engine the player chose.
-    if (machlator::gfx::metal::present_fg_fsr_chosen()) {
-        return env->NewStringUTF(machlator::gfx::metal::present_fg_fsr_status_text().c_str());
-    }
-    return env->NewStringUTF(machlator::gfx::framegen::status_text().c_str());
-}
-
-// What the player should be told about FSR 3.1 frame generation (metal_api.hpp present_fg_fsr_hint): 0 nothing,
-// 1 no motion vectors and LSFG stands in, 2 no motion vectors and no frames, 3 vectors but no frames (send the log).
-extern "C" JNIEXPORT jint JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetFsrFgHint(JNIEnv* /*env*/, jclass /*clazz*/) {
-    return static_cast<jint>(machlator::gfx::metal::present_fg_fsr_hint());
-}
-
-// CPU cores the game may run on: bit i = core i. Applied to every thread the process has now; threads created later
-// inherit the mask of the thread that creates them. Returns the number of threads the kernel refused (0 = all set),
-// -1 when the mask names no core.
-extern "C" JNIEXPORT jint JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetCpuAffinity(JNIEnv* /*env*/, jclass /*clazz*/, jlong mask) {
-    cpu_set_t set;
-    CPU_ZERO(&set);
-    int cores = 0;
-    for (int i = 0; i < 64; ++i) {
-        if ((static_cast<uint64_t>(mask) >> i) & 1ULL) {
-            CPU_SET(i, &set);
-            ++cores;
-        }
-    }
-    if (cores == 0) {
-        MLR_LOGW("MLR_JNI", "CPU affinity: empty mask ignored");
-        return -1;
-    }
-    int threads = 0, failed = 0, first_errno = 0;
-    if (DIR* dir = opendir("/proc/self/task")) {
-        while (dirent* e = readdir(dir)) {
-            const int tid = atoi(e->d_name);
-            if (tid <= 0) continue;
-            ++threads;
-            if (sched_setaffinity(tid, sizeof(set), &set) != 0) {
-                // ESRCH: the thread ended while the list was read.
-                if (errno != ESRCH) {
-                    if (failed++ == 0) first_errno = errno;
-                }
-            }
-        }
-        closedir(dir);
-    } else {
-        failed = 1;
-        first_errno = errno;
-    }
-    if (failed) {
-        MLR_LOGW("MLR_JNI", "CPU affinity mask 0x%llx (%d cores): refused for %d of %d threads (%s; cores outside the "
-                 "app's cpuset cannot be used)", static_cast<unsigned long long>(mask), cores, failed, threads,
-                 strerror(first_errno));
-    } else {
-        MLR_LOGI("MLR_JNI", "CPU affinity mask 0x%llx (%d cores) set for %d threads", static_cast<unsigned long long>(mask),
-                 cores, threads);
-    }
-    return failed;
 }
 
 // The SoC's marketing name from the launcher's table (SocNames.kt): the log's device line and the CPU name the game
@@ -1107,263 +660,8 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSurfaceLost(JNIEnv* /*env*/, jclass
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSurfaceResized(JNIEnv* /*env*/, jclass /*clazz*/, jint width,
-                                                              jint height) {
-    machlator::gfx::metal::surface_resized(width > 0 ? static_cast<uint32_t>(width) : 0,
-                                           height > 0 ? static_cast<uint32_t>(height) : 0);
-}
-
-extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSurfaceAvailable(JNIEnv* env, jclass /*clazz*/, jobject surface) {
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
     // Ownership of the acquired window passes to the Metal layer.
     if (window) machlator::gfx::metal::surface_available(window);
-}
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetRecentLog(
-    JNIEnv* env,
-    jclass /*clazz*/,
-    jint max_lines) {
-    char buf[4096];
-    machlator::get_recent_log_lines(buf, sizeof(buf), static_cast<int>(max_lines));
-    // NewStringUTF expects modified UTF-8; replace bytes that could make it abort
-    // (embedded invalid sequences from game strings) with '?'.
-    for (unsigned char* p = reinterpret_cast<unsigned char*>(buf); *p; ++p) {
-        if (*p >= 0x80) *p = '?';
-    }
-    return env->NewStringUTF(buf);
-}
-
-// --- Games run from a PC over the local network (runtime/vfs, tools/machlator_host.py) -------------------------------
-// The launcher keeps the paired PCs (NetHosts.kt) and passes one as address, port, client id and key (hex) per call.
-// Results that may fail come back as "ok\t..." or "err\t<reason>" text; the reason starts with a code word
-// ("unreachable:", "auth_failed:", ... net_client.cpp) the launcher turns into a message.
-
-namespace {
-
-// UTF-8 (file and PC names) -> a Java string; NewStringUTF would reject characters outside the BMP.
-jstring utf8_to_jstring(JNIEnv* env, const std::string& s) {
-    std::u16string out;
-    out.reserve(s.size());
-    for (size_t i = 0; i < s.size();) {
-        const auto c = static_cast<uint8_t>(s[i]);
-        uint32_t cp = 0xFFFD;
-        size_t n = 1;
-        if (c < 0x80) {
-            cp = c;
-        } else if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) {
-            cp = ((c & 0x1F) << 6) | (static_cast<uint8_t>(s[i + 1]) & 0x3F);
-            n = 2;
-        } else if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
-            cp = ((c & 0x0F) << 12) | ((static_cast<uint8_t>(s[i + 1]) & 0x3F) << 6) |
-                 (static_cast<uint8_t>(s[i + 2]) & 0x3F);
-            n = 3;
-        } else if ((c & 0xF8) == 0xF0 && i + 3 < s.size()) {
-            cp = ((c & 0x07) << 18) | ((static_cast<uint8_t>(s[i + 1]) & 0x3F) << 12) |
-                 ((static_cast<uint8_t>(s[i + 2]) & 0x3F) << 6) | (static_cast<uint8_t>(s[i + 3]) & 0x3F);
-            n = 4;
-        }
-        i += n;
-        if (cp >= 0x10000 && cp <= 0x10FFFF) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp > 0xFFFF ? 0xFFFD : cp));
-        }
-    }
-    return env->NewString(reinterpret_cast<const jchar*>(out.data()), static_cast<jsize>(out.size()));
-}
-
-// Java string -> UTF-8 (GetStringUTFChars gives modified UTF-8, wrong for characters outside the BMP).
-std::string jstring_to_utf8(JNIEnv* env, jstring s) {
-    if (!s) return {};
-    const jsize n = env->GetStringLength(s);
-    const jchar* p = env->GetStringChars(s, nullptr);
-    if (!p) return {};
-    std::string out;
-    out.reserve(static_cast<size_t>(n));
-    for (jsize i = 0; i < n; ++i) {
-        uint32_t cp = p[i];
-        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < n && p[i + 1] >= 0xDC00 && p[i + 1] < 0xE000) {
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (p[i + 1] - 0xDC00);
-            ++i;
-        }
-        if (cp < 0x80) {
-            out.push_back(static_cast<char>(cp));
-        } else if (cp < 0x800) {
-            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        } else if (cp < 0x10000) {
-            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        } else {
-            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        }
-    }
-    env->ReleaseStringChars(s, p);
-    return out;
-}
-
-bool make_host(JNIEnv* env, jstring addr, jint port, jstring client_id, jstring key_hex,
-               machlator::vfs::PairedHost& h) {
-    h.addr = jstring_to_utf8(env, addr);
-    h.port = static_cast<uint16_t>(port > 0 && port < 65536 ? port : machlator::vfs::kHostTcpPort);
-    h.client_id = jstring_to_utf8(env, client_id);
-    return machlator::vfs::from_hex(jstring_to_utf8(env, key_hex), h.key) && h.key.size() == 32 && !h.addr.empty();
-}
-
-std::string net_config_text(const std::string& err) { return "err\t" + err; }
-
-}  // namespace
-
-// The game this process runs comes from a PC: before nativeRunGame. gameDir = files/games/<id>; the launcher passes
-// <gameDir>/netcache/tree as the game root and the .app inside it.
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetNetGame(JNIEnv* env, jclass /*clazz*/, jstring addr, jint port,
-                                                       jstring client_id, jstring key_hex, jstring root_name,
-                                                       jstring remote_base, jstring game_dir, jlong cache_limit_mb) {
-    machlator::vfs::NetGameConfig cfg;
-    if (!make_host(env, addr, port, client_id, key_hex, cfg.host)) return JNI_FALSE;
-    cfg.root_name = jstring_to_utf8(env, root_name);
-    cfg.remote_base = jstring_to_utf8(env, remote_base);
-    cfg.game_dir = jstring_to_utf8(env, game_dir);
-    // 0 = automatic (the runtime picks it from the free space); else 1..64 GiB. Either is capped to the free space.
-    const int64_t mb = cache_limit_mb <= 0 ? 0 : (cache_limit_mb < 1024 ? 1024 : (cache_limit_mb > 65536 ? 65536 : cache_limit_mb));
-    cfg.cache_limit = static_cast<uint64_t>(mb) << 20;
-    machlator::vfs::set_net_game(cfg);
-    return JNI_TRUE;
-}
-
-// Full HUD "Network" row: [bytes fetched, blocks hit, blocks missed, blocks prefetched, cache used, cache limit,
-// errors]; false while no game from a PC runs.
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeGetNetStats(JNIEnv* env, jclass /*clazz*/, jlongArray out) {
-    machlator::vfs::NetCacheStats s{};
-    if (!machlator::vfs::get_net_stats(s)) return JNI_FALSE;
-    const jsize n = out ? env->GetArrayLength(out) : 0;
-    const jlong vals[7] = {
-        static_cast<jlong>(s.bytes_fetched), static_cast<jlong>(s.blocks_hit), static_cast<jlong>(s.blocks_missed),
-        static_cast<jlong>(s.blocks_prefetched), static_cast<jlong>(s.used), static_cast<jlong>(s.limit),
-        static_cast<jlong>(s.errors),
-    };
-    if (n > 0) env->SetLongArrayRegion(out, 0, n < 7 ? n : 7, vals);
-    return JNI_TRUE;
-}
-
-// PCs running Machlator Host: "id\tname\taddr\tport\tversion" lines. Blocks for timeoutMs (call off the UI thread).
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetDiscover(JNIEnv* env, jclass /*clazz*/, jint timeout_ms,
-                                                        jstring direct) {
-    std::string out;
-    for (const auto& h : machlator::vfs::discover_hosts(timeout_ms > 0 ? timeout_ms : 1500,
-                                                        jstring_to_utf8(env, direct))) {
-        out += h.id + "\t" + h.name + "\t" + h.addr + "\t" + std::to_string(h.port) + "\t" +
-               std::to_string(h.version) + "\n";
-    }
-    return utf8_to_jstring(env, out);
-}
-
-// Pairing, step 1: "ok\t<handle>\t<code>\t<host id>\t<host name>" (the phone shows the code, the PC's console asks
-// for it) or "err\t<reason>".
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetPairBegin(JNIEnv* env, jclass /*clazz*/, jstring addr, jint port,
-                                                         jstring phone_name) {
-    std::string code, host_id, host_name, err;
-    const int h = machlator::vfs::pair_begin(jstring_to_utf8(env, addr),
-                                             static_cast<uint16_t>(port > 0 && port < 65536 ? port : 47632),
-                                             jstring_to_utf8(env, phone_name), code, host_id, host_name, err);
-    if (h <= 0) return utf8_to_jstring(env, net_config_text(err));
-    return utf8_to_jstring(env, "ok\t" + std::to_string(h) + "\t" + code + "\t" + host_id + "\t" + host_name);
-}
-
-// Pairing, step 2: waits for the PC (the code typed there): "ok\t<client id>\t<key hex>" or "err\t<reason>".
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetPairFinish(JNIEnv* env, jclass /*clazz*/, jint handle,
-                                                          jint timeout_ms) {
-    std::string client_id, err;
-    std::vector<uint8_t> key;
-    if (!machlator::vfs::pair_finish(handle, timeout_ms, client_id, key, err)) {
-        return utf8_to_jstring(env, net_config_text(err));
-    }
-    return utf8_to_jstring(env, "ok\t" + client_id + "\t" + machlator::vfs::to_hex(key.data(), key.size()));
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetPairCancel(JNIEnv* /*env*/, jclass /*clazz*/, jint handle) {
-    machlator::vfs::pair_cancel(handle);
-}
-
-// "" when the paired PC answers, else the reason.
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetCheck(JNIEnv* env, jclass /*clazz*/, jstring addr, jint port,
-                                                     jstring client_id, jstring key_hex) {
-    machlator::vfs::PairedHost h;
-    if (!make_host(env, addr, port, client_id, key_hex, h)) return utf8_to_jstring(env, "auth_failed: bad key");
-    std::string err;
-    machlator::vfs::check_host(h, err);
-    return utf8_to_jstring(env, err);
-}
-
-// The PC's shared folders and the .app bundles in them: "ok\n" + "root\t<name>" / "app\t<root>\t<path>" lines, or
-// "err\t<reason>".
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetBrowse(JNIEnv* env, jclass /*clazz*/, jstring addr, jint port,
-                                                      jstring client_id, jstring key_hex) {
-    machlator::vfs::PairedHost h;
-    if (!make_host(env, addr, port, client_id, key_hex, h)) return utf8_to_jstring(env, "err\tauth_failed: bad key");
-    std::string out, err;
-    if (!machlator::vfs::browse_host(h, out, err)) return utf8_to_jstring(env, net_config_text(err));
-    return utf8_to_jstring(env, "ok\n" + out);
-}
-
-// One small file of the PC (Info.plist of a bundle before it is added), at most maxBytes; null when it cannot be read.
-extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetReadFile(JNIEnv* env, jclass /*clazz*/, jstring addr, jint port,
-                                                        jstring client_id, jstring key_hex, jstring root_name,
-                                                        jstring rel, jint max_bytes) {
-    machlator::vfs::PairedHost h;
-    if (!make_host(env, addr, port, client_id, key_hex, h)) return nullptr;
-    std::vector<uint8_t> data;
-    std::string err;
-    if (!machlator::vfs::read_remote_file(h, jstring_to_utf8(env, root_name), jstring_to_utf8(env, rel),
-                                          static_cast<size_t>(max_bytes > 0 ? max_bytes : (1 << 20)), data, err)) {
-        return nullptr;
-    }
-    jbyteArray arr = env->NewByteArray(static_cast<jsize>(data.size()));
-    if (arr && !data.empty()) {
-        env->SetByteArrayRegion(arr, 0, static_cast<jsize>(data.size()), reinterpret_cast<const jbyte*>(data.data()));
-    }
-    return arr;
-}
-
-// Mirrors a PC's game folder into <gameDir>/netcache/tree and fetches what the library reads of the bundle
-// (appRel: the .app inside the game folder). "" or the reason. Blocks (call off the UI thread);
-// nativeNetSyncProgress follows it.
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetSyncGame(JNIEnv* env, jclass /*clazz*/, jstring addr, jint port,
-                                                        jstring client_id, jstring key_hex, jstring root_name,
-                                                        jstring remote_base, jstring game_dir, jstring app_rel) {
-    machlator::vfs::NetGameConfig cfg;
-    if (!make_host(env, addr, port, client_id, key_hex, cfg.host)) return utf8_to_jstring(env, "auth_failed: bad key");
-    cfg.root_name = jstring_to_utf8(env, root_name);
-    cfg.remote_base = jstring_to_utf8(env, remote_base);
-    cfg.game_dir = jstring_to_utf8(env, game_dir);
-    std::string err;
-    if (machlator::vfs::sync_for_library(cfg, jstring_to_utf8(env, app_rel), err)) err.clear();
-    else if (err.empty()) err = "remote: sync failed";
-    return utf8_to_jstring(env, err);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_K1rAQu_Machlator_MachlatorJni_nativeNetSyncProgress(JNIEnv* env, jclass /*clazz*/, jlongArray out) {
-    uint64_t done = 0, total = 0;
-    machlator::vfs::sync_progress(done, total);
-    const jlong vals[2] = {static_cast<jlong>(done), static_cast<jlong>(total)};
-    if (out && env->GetArrayLength(out) >= 2) env->SetLongArrayRegion(out, 0, 2, vals);
 }

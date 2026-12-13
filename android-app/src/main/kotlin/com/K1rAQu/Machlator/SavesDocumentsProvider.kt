@@ -18,8 +18,7 @@ import java.io.FileNotFoundException
 import java.util.Locale
 
 /**
- * The games' saves in the system's Files app (2026-12-08): a root "Machlator" with one folder per game of the
- * library, each showing that game's HOME (files/games/<id>/data/home: ~/Library/Application Support, ~/Documents and
+ * The game's saves in the system's Files app: a root "Winter" with a folder showing the game's HOME (files/games/<id>/data/home: ~/Library/Application Support, ~/Documents and
  * the like of the macOS game). Files can be copied out and in, created, renamed and deleted there.
  *
  * What may be named and what is hidden is decided in [SavesTree] (no caches, logs, keychain, cookies or token files;
@@ -32,8 +31,8 @@ class SavesDocumentsProvider : DocumentsProvider() {
         fun authority(ctx: Context): String = ctx.packageName + ".saves"
 
         /**
-         * The Files app shows the free space of the volume under the root (0.2.27): a summary would replace that line
-         * ("Game saves" stood there up to 0.2.26), so there is none. The numbers are those of the volume of the games'
+         * The Files app shows the free space of the volume under the root: a summary would replace that line,
+         * so there is none. The numbers are those of the volume of the games'
          * HOME folders (files/games); [notifyRoots] makes the Files app read them again after saves change.
          */
         private val ROOT_COLS = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_FLAGS, Root.COLUMN_ICON, Root.COLUMN_TITLE,
@@ -57,7 +56,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
     }
 
     private lateinit var appCtx: Context
-    private val title get() = if (Winter.on(appCtx)) "Winter" else "Machlator"
+    private val title = "Winter"
     private val gamesDir get() = File(appCtx.filesDir, "games")
 
     override fun onCreate(): Boolean {
@@ -154,10 +153,9 @@ class SavesDocumentsProvider : DocumentsProvider() {
 
     /** Writes are refused while the game process runs (its files would change under it). */
     private fun ensureGameStopped() {
-        if (SavesUi.gameRunning(appCtx)) {
+        if (Winter.gameRunning(appCtx)) {
             throw IllegalStateException(tr("Close the game first: files cannot be changed while it runs",
-                "Сначала закройте игру: пока она запущена, файлы менять нельзя",
-                "Спочатку закрийте гру: поки її запущено, файли змінювати не можна"))
+                "Сначала закройте игру: пока она запущена, файлы менять нельзя"))
         }
     }
 
@@ -189,8 +187,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
         val rel = if (parent.rel.isEmpty()) name else "${parent.rel}/$name"
         if (SavesTree.isHidden(rel, dir)) {
             throw IllegalArgumentException(tr("This name is reserved for caches, logs or sign-in data: $name",
-                "Это имя занято под кэши, логи или данные входа: $name",
-                "Цю назву зайнято під кеші, логи або дані входу: $name"))
+                "Это имя занято под кэши, логи или данные входа: $name"))
         }
         val id = SavesTree.childId(parentDocumentId, name)
         val n = SavesTree.resolve(gamesDir, id) ?: throw FileNotFoundException("Bad name: $name")
@@ -221,14 +218,12 @@ class SavesDocumentsProvider : DocumentsProvider() {
         val to = SavesTree.resolve(gamesDir, newId)
         if (to == null || SavesTree.isHidden(to.rel, dir)) {
             throw IllegalArgumentException(tr("This name is reserved for caches, logs or sign-in data: $displayName",
-                "Это имя занято под кэши, логи или данные входа: $displayName",
-                "Цю назву зайнято під кеші, логи або дані входу: $displayName"))
+                "Это имя занято под кэши, логи или данные входа: $displayName"))
         }
-        if (to.file.exists()) throw IllegalStateException(tr("Already exists: $displayName", "Уже есть: $displayName", "Уже є: $displayName"))
+        if (to.file.exists()) throw IllegalStateException(tr("Already exists: $displayName", "Уже есть: $displayName"))
         if (dir && SavesTree.containsHidden(n)) {
             throw IllegalStateException(tr("This folder holds caches or sign-in data and is not renamed",
-                "В этой папке лежат кэши или данные входа, её не переименовать",
-                "У цій папці лежать кеші або дані входу, її не перейменувати"))
+                "В этой папке лежат кэши или данные входа, её не переименовать"))
         }
         if (!n.file.renameTo(to.file)) throw FileNotFoundException("Cannot rename ${n.file.name}")
         notifyChildren(parentId)

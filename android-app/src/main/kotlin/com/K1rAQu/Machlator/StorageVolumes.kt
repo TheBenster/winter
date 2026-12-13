@@ -46,7 +46,4 @@ object StorageVolumes {
     }
 
     private fun writes(path: String): Boolean = runCatching { Os.access(path, OsConstants.W_OK) }.getOrDefault(false)
-
-    /** Whether the volume of [dir] is mounted for reading only. */
-    fun readOnly(dir: File): Boolean = runCatching { Os.statvfs(dir.path).f_flag and 1L /* ST_RDONLY */ != 0L }.getOrDefault(false)
 }

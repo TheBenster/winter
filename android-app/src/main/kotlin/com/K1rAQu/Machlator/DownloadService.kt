@@ -16,7 +16,7 @@ import android.os.PowerManager
 import java.util.Locale
 
 /**
- * EXPERIMENTAL (branch experimental/steam): keeps the downloads from the stores going while the launcher is not in
+ * Keeps the download from Steam going while the launcher is not in
  * front or the screen is off. A foreground service of the "data sync" kind with a notification that shows the
  * download at work and lets it be paused; it holds the processor and Wi-Fi awake for as long as it lives, and it
  * lives only while a download is at work or waits its turn ([StoreJob]). The downloads themselves are not here: this
@@ -50,7 +50,7 @@ class DownloadService : Service() {
         try {
             L10n.load(this)
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, tr("Downloads", "Загрузки", "Завантаження"), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, tr("Downloads", "Загрузки"), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
             startForeground(NOTIFICATION_ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             foreground = true
         } catch (e: Exception) {
@@ -72,9 +72,7 @@ class DownloadService : Service() {
         StoreLog.i(TAG, "the system's daily limit for background downloads is reached")
         StoreJob.pauseAll(this, tr("Android's daily limit for downloading in the background is reached. Open the launcher and continue: " +
             "with the launcher in front there is no limit.",
-            "Исчерпан дневной лимит Android на загрузку в фоне. Откройте лаунчер и продолжите: при открытом лаунчере лимита нет.",
-            "Вичерпано денний ліміт Android на завантаження у фоні. Відкрийте лаунчер і продовжте: при відкритому лаунчері " +
-            "ліміту немає."))
+            "Исчерпан дневной лимит Android на загрузку в фоне. Откройте лаунчер и продолжите: при открытом лаунчере лимита нет."))
         finish()
     }
 
@@ -84,12 +82,12 @@ class DownloadService : Service() {
      */
     private fun holdLocks(on: Boolean) {
         if (on && wake == null) runCatching {
-            wake = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "machlator:download").apply {
+            wake = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "winter:download").apply {
                 setReferenceCounted(false)
                 acquire(MAX_HOLD_MS)
             }
             @Suppress("DEPRECATION")
-            wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "machlator:download").apply {
+            wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "winter:download").apply {
                 setReferenceCounted(false)
                 acquire()
             }
@@ -125,23 +123,18 @@ class DownloadService : Service() {
         val percent = ((job?.share ?: 0f) * 100).toInt()
         val waiting = jobs.count { it.state == StoreJob.State.QUEUED }
         val text = when {
-            job == null -> jobs.firstOrNull { it.waitWifi }?.let { tr("Waiting for Wi‑Fi", "Ждёт Wi‑Fi", "Чекає Wi‑Fi") }
-                ?: jobs.firstOrNull { it.retryAt != 0L }?.let { tr("Waiting for the store's servers", "Ждёт серверы магазина",
-                    "Чекає сервери магазину") }
-                ?: tr("Finishing…", "Завершаю…", "Завершую…")
+            job == null -> jobs.firstOrNull { it.waitWifi }?.let { tr("Waiting for Wi‑Fi", "Ждёт Wi‑Fi") }
+                ?: jobs.firstOrNull { it.retryAt != 0L }?.let { tr("Waiting for Steam", "Ждёт Steam") }
+                ?: tr("Finishing…", "Завершаю…")
             job.note != null -> job.note ?: ""
-            job.state == StoreJob.State.PREPARING || job.state == StoreJob.State.QUEUED -> tr("Reading the file lists…", "Читаю списки файлов…",
-                "Читаю списки файлів…")
-            job.phase == StoreDownload.PHASE_VERIFY -> tr("Checking the files: $percent%", "Проверка файлов: $percent%", "Перевірка файлів: $percent%")
-            job.phase == StoreDownload.PHASE_ADOPT -> tr("Checking already downloaded files: ${job.checkDone} of ${job.checkTotal}", "Проверяю уже скачанные файлы: ${job.checkDone} из ${job.checkTotal}",
-                "Перевіряю вже завантажені файли: ${job.checkDone} із ${job.checkTotal}")
-            else -> "$percent%" + (if (job.speed > 0) String.format(Locale.US, " · %.1f", job.speed / (1024.0 * 1024)) + tr(" MB/s", " МБ/с", " МБ/с") else "") +
-                (if (waiting > 0 && job.state == StoreJob.State.RUNNING) tr(" · $waiting more waiting", " · в очереди ещё $waiting",
-                    " · у черзі ще $waiting") else "")
+            job.state == StoreJob.State.PREPARING || job.state == StoreJob.State.QUEUED -> tr("Reading the file lists…", "Читаю списки файлов…")
+            job.phase == StoreDownload.PHASE_VERIFY -> tr("Checking the files: $percent%", "Проверка файлов: $percent%")
+            job.phase == StoreDownload.PHASE_ADOPT -> tr("Checking already downloaded files: ${job.checkDone} of ${job.checkTotal}", "Проверяю уже скачанные файлы: ${job.checkDone} из ${job.checkTotal}")
+            else -> "$percent%" + (if (job.speed > 0) String.format(Locale.US, " · %.1f", job.speed / (1024.0 * 1024)) + tr(" MB/s", " МБ/с") else "") +
+                (if (waiting > 0 && job.state == StoreJob.State.RUNNING) tr(" · $waiting more waiting", " · в очереди ещё $waiting") else "")
         }
         val open = PendingIntent.getActivity(this, 0,
-            if (Winter.on(this)) Intent(this, WinterActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            else Intent(this, LibraryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(LibraryActivity.EXTRA_DOWNLOADS, true),
+            Intent(this, WinterActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val pause = PendingIntent.getService(this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_PAUSE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -153,7 +146,7 @@ class DownloadService : Service() {
             .setOnlyAlertOnce(true)
             .setProgress(100, percent, job == null || job.total <= 0)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Pause", "Пауза", "Пауза"), pause).build())
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Pause", "Пауза"), pause).build())
             .build()
     }
 

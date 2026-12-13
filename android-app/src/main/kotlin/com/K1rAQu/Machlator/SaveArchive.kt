@@ -12,15 +12,13 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Export and import of a game's saves (2026-12-08, the user's request: the runtime keeps them in the app's private
- * folder, files/games/<id>/data/home, which the player cannot reach). No Android classes: tested on the PC by
- * tests/test_library/run_save_archive_test.py.
+ * Export and import of the game's saves: the runtime keeps them in the app's private folder, files/games/<id>/data/home,
+ * which the player cannot reach. No Android classes: tested on the PC by tests/test_library/run_save_archive_test.py.
  *
- * What goes in: everything under the game's HOME (macOS ~): Library/Application Support (Unreal's
- * Epic/<Project>/Saved/SaveGames and Saved/Config, Unity's <company>/<product>), Library/Preferences (NSUserDefaults,
+ * What goes in: everything under the game's HOME (macOS ~): Library/Application Support (Unity's
+ * <company>/<product>), Library/Preferences (NSUserDefaults,
  * Unity's PlayerPrefs), Documents and the like, except [isExcluded]: caches, logs, crash reports, temporary files and
- * every credential store (our keychain, cookies, web storage, files named like tokens). One rule for every engine, so a
- * game that keeps its saves somewhere unusual is still covered.
+ * every credential store (our keychain, cookies, web storage, files named like tokens). 
  *
  * The zip: home/<relative path> for each file and manifest.json (bundle id, versions, date, every file with its size
  * and SHA-256). Import replaces the saves part of HOME (what [isExcluded] leaves) with the zip's files, after checking
@@ -264,8 +262,8 @@ object SaveArchive {
                 seen[rel] = FileEntry(rel, n, hex(md.digest()))
             }
         }
-        val m = parseManifest(manifestText ?: throw BadArchive("no $MANIFEST: not a Machlator saves archive"))
-            ?: throw BadArchive("$MANIFEST is not a Machlator saves manifest")
+        val m = parseManifest(manifestText ?: throw BadArchive("no $MANIFEST: not an archive of saves"))
+            ?: throw BadArchive("$MANIFEST cannot be read")
         for (f in m.files) {
             if (isExcluded(f.rel)) continue
             val got = seen[f.rel] ?: throw BadArchive("missing file ${f.rel}")

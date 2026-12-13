@@ -13,6 +13,7 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import kotlin.math.max
 
 /**
@@ -20,7 +21,7 @@ import kotlin.math.max
  * up from the left as the shaders are built, how many are ready, and two ways out of the wait: A starts the game now
  * (what is built is kept), B goes back to the launcher. Drawn on a stage of 1600 x 900 like the launcher's screens.
  */
-class WinterLoading(ctx: Context, private val what: String) : LoadingView(ctx, "", null) {
+class WinterLoading(ctx: Context, private val what: String) : View(ctx) {
     /** A (true: cancel) was pressed; the runtime ends the warm-up after the shaders under way. */
     var onStop: (cancel: Boolean) -> Unit = {}
 
@@ -39,28 +40,36 @@ class WinterLoading(ctx: Context, private val what: String) : LoadingView(ctx, "
     private var total = 0
     private var stopped = 0  // 1 = skipped, 2 = cancelled
     private var pressed = 0
-    private var ready = false  // the parent's constructor calls set() before the fields above exist
+
+    /** Nothing moves while the screen itself is still coming up. */
+    var still = true
+        set(v) {
+            field = v
+            invalidate()
+        }
 
     init {
-        removeAllViews()
-        ready = true
-        setWillNotDraw(false)
         setBackgroundColor(NIGHT)
+        isClickable = true  // nothing under it takes a touch
     }
 
     private fun picture(name: String): Bitmap? = runCatching {
         context.assets.open(name).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) }
     }.getOrNull()
 
-    override fun set(stage: Int, done: Int, total: Int, secs: Long, heat: Int) {
-        if (!ready) return
+    /** What the runtime is at: 1 the shaders' sources, 2 the shaders, 3 the game's files, 4 the game starts. */
+    fun set(stage: Int, done: Int, total: Int) {
         this.stage = stage
         this.done = done
         this.total = total
         invalidate()
     }
 
-    override fun starting() {}
+    /** The game has a picture: this one fades away. */
+    fun finish() {
+        isClickable = false
+        animate().alpha(0f).setDuration(350L).withEndAction { visibility = GONE }.start()
+    }
 
     private val building: Boolean get() = (stage == 1 || stage == 2) && total > 0 && stopped == 0
 
@@ -98,9 +107,6 @@ class WinterLoading(ctx: Context, private val what: String) : LoadingView(ctx, "
         if (e.actionMasked == MotionEvent.ACTION_UP && at != 0 && at == pressed) press(at)
         return true
     }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
 
     private fun cover(c: Canvas, b: Bitmap?, w: Float, h: Float) {
         if (b == null) return
