@@ -87,8 +87,12 @@ struct Grid {
     }
 } g_grid;
 
-// The looks for a late frame within a tick.
-constexpr int64_t kLookNs = 500'000, kGraceMaxNs = 6'000'000;
+// The looks for a late frame within a tick. A look is a call of the game's callback, and only worth it when the game
+// has committed something since the last one (kFreshNs: the frame is marked ready shortly after its commit). Unity
+// counts callbacks without a frame: at the tenth in a row it takes the display for stuck and lets the main thread start
+// another frame, which then overwrites the one not shown yet. With a look every half millisecond (0.3.76-0.3.85) a game
+// at the GPU's limit drew 54 frames a second and showed 38.
+constexpr int64_t kLookNs = 500'000, kGraceMaxNs = 6'000'000, kFreshNs = 700'000;
 
 // Slots: a frame taken at tick T is due m refreshes later. m follows what the last frames needed: the time from the
 // tick to the present call (the GPU's) plus the lead the compositor wants.
@@ -116,6 +120,7 @@ thread_local int64_t t_tick = 0;
 thread_local bool t_drawable = false;
 thread_local uint32_t t_look = 0;
 thread_local int64_t t_commit = 0;  // the game's last commit when the callback began
+thread_local int64_t t_called = 0;  // when the callback began
 int g_misses = 0;            // ticks without a frame since the last one with
 int64_t g_first_miss = 0;
 std::atomic<bool> g_tick_presenter{false};  // it did for a second at least once (loading pauses do not count)
@@ -168,19 +173,26 @@ bool frame_is_late() { return g_misses > 0 && g_misses <= 4 && g_presenting >= 3
 
 Tick next_tick(const Tick& before, int64_t nominal) {
     const int64_t last = before.time_ns;
-    const int64_t now = mono_ns();
+    int64_t now = mono_ns();
     poll_features(now);
     Tick t;
     const int64_t want = std::max(nominal, g_limit_ns.load(std::memory_order_relaxed));
-    std::lock_guard lk(g_mtx);
+    std::unique_lock lk(g_mtx);
     if (before.locked && on(kGrace) && frame_is_late()) {
-        const int64_t wake = now + kLookNs;
-        if (wake < last + std::min(kGraceMaxNs, before.period_ns * 36 / 100)) {
-            t = before;
-            t.wake_ns = wake;
-            ++t.look;
-            return t;
+        lk.unlock();
+        const int64_t until = last + std::min(kGraceMaxNs, before.period_ns * 36 / 100);
+        while (now + kLookNs < until) {
+            const timespec nap{0, kLookNs};
+            nanosleep(&nap, nullptr);
+            now = mono_ns();
+            if (g_last_commit.load(std::memory_order_relaxed) > t_called - kFreshNs) {
+                t = before;
+                t.wake_ns = now;
+                ++t.look;
+                return t;
+            }
         }
+        lk.lock();
     }
     if (on(kLock) && g_grid.valid() && now - g_grid.phase < 5'000'000'000LL) {
         const double p = g_grid.period;
@@ -216,7 +228,8 @@ void begin_tick(const Tick& t) {
     t_drawable = false;
     t_look = t.look;
     t_commit = g_last_commit.load(std::memory_order_relaxed);
-    const double late = static_cast<double>(mono_ns() - t.wake_ns);
+    t_called = mono_ns();
+    const double late = static_cast<double>(t_called - t.wake_ns);
     if (t.look) return;
     std::lock_guard lk(g_mtx);
     ++g_st.ticks;

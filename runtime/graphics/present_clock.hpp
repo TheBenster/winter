@@ -19,12 +19,12 @@
 //
 // Now: ticks lie on the panel's own refreshes (phase and period measured from VK_GOOGLE_display_timing's actual
 // present times), a frame taken at tick T is asked to be on screen at T + m refreshes (m follows what the GPU needs),
-// a tick that found no frame looks again every half millisecond for a third of its distance (a frame found then still
+// a tick that found no frame looks again when the game commits within a third of its distance (a frame found then still
 // makes its slot: nothing is seen on screen), then one refresh later, and ADPF gets the length of the tick-to-commit
 // chain.
 //
 // adb shell setprop debug.mlr.tick <n>, read once a second: bit 0 lock + slots, bit 1 early repeat after a miss, bit 2
-// ADPF from the chain, bit 3 the tick's ideal time for the game's clock, bit 4 the half-millisecond looks, bit 5 the
+// ADPF from the chain, bit 3 the tick's ideal time for the game's clock, bit 4 the looks within a tick, bit 5 the
 // present rides on the tick's own command buffer (metal: tick_present). Unset = all. 0 = the timer of up to 0.3.74.
 namespace machlator::gfx::present_clock {
 
