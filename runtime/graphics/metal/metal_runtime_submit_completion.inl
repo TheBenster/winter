@@ -179,6 +179,7 @@ void drawable_dtor(objc::ObjcObject* o) {
         // never handed to a command buffer. presentDrawable: retains the drawable, so acquire_taken is final here. (A
         // direct swapchain drawable shares the semaphore with its texture wrapper, which owns it.)
         auto* drw = static_cast<MlrCAMetalDrawable*>(o);
+        tick_present::ended(drw);
         if (!drw->shown && g_vk && g_vk->device() != VK_NULL_HANDLE &&
             drw->swap_gen == g_swapchain_gen.load(std::memory_order_relaxed)) {
             // Never presented: its swapchain image goes to the next -nextDrawable, with the semaphore if no command

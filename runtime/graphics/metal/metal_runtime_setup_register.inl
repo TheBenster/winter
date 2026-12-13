@@ -3688,13 +3688,13 @@ void register_metal_framework(loader::SymbolResolver& resolver, vk::VkContext* v
     objc::register_method(g_cls_drawable, "presentedTime", reinterpret_cast<objc::IMP>(+[](MlrCAMetalDrawable* d, objc::SEL) -> double { return d ? d->presented_time : 0.0; }));
     // Timed forms present right away, like presentDrawable:afterMinimumDuration: does.
     objc::register_method(g_cls_drawable, "present", reinterpret_cast<objc::IMP>(+[](MlrCAMetalDrawable* d, objc::SEL) {
-        drawable_present_worker::enqueue(d);
+        if (d && !tick_present::game_presents(d)) drawable_present_worker::enqueue(d);
     }));
     objc::register_method(g_cls_drawable, "presentAtTime:", reinterpret_cast<objc::IMP>(+[](MlrCAMetalDrawable* d, objc::SEL, double) {
-        drawable_present_worker::enqueue(d);
+        if (d && !tick_present::game_presents(d)) drawable_present_worker::enqueue(d);
     }));
     objc::register_method(g_cls_drawable, "presentAfterMinimumDuration:", reinterpret_cast<objc::IMP>(+[](MlrCAMetalDrawable* d, objc::SEL, double) {
-        drawable_present_worker::enqueue(d);
+        if (d && !tick_present::game_presents(d)) drawable_present_worker::enqueue(d);
     }));
     objc::register_method(g_cls_drawable, "addPresentedHandler:", reinterpret_cast<objc::IMP>(&drawable_add_presented_handler));
 

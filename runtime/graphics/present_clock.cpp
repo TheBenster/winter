@@ -260,6 +260,7 @@ void end_tick() {
 
 int64_t current_tick() { return t_tick; }
 void note_drawable() { t_drawable = true; }
+bool merge_presents() { return on(kMerge); }
 
 bool take_limit(int64_t period_ns) {
     if (t_tick == 0) return false;

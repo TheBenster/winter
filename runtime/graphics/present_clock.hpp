@@ -24,11 +24,11 @@
 // chain.
 //
 // adb shell setprop debug.mlr.tick <n>, read once a second: bit 0 lock + slots, bit 1 early repeat after a miss, bit 2
-// ADPF from the chain, bit 3 the tick's ideal time for the game's clock, bit 4 the half-millisecond looks. Unset = all.
-// 0 = the timer of up to 0.3.74.
+// ADPF from the chain, bit 3 the tick's ideal time for the game's clock, bit 4 the half-millisecond looks, bit 5 the
+// present rides on the tick's own command buffer (metal: tick_present). Unset = all. 0 = the timer of up to 0.3.74.
 namespace machlator::gfx::present_clock {
 
-enum Feature : uint32_t { kLock = 1, kRepeat = 2, kChainHint = 4, kIdealTime = 8, kGrace = 16, kAll = 31 };
+enum Feature : uint32_t { kLock = 1, kRepeat = 2, kChainHint = 4, kIdealTime = 8, kGrace = 16, kMerge = 32, kAll = 63 };
 
 // --- display link thread ---------------------------------------------------------------------------------------------
 struct Tick {
@@ -47,6 +47,7 @@ void end_tick();
 // --- any thread ------------------------------------------------------------------------------------------------------
 int64_t current_tick();  // the tick whose callback runs on this thread, 0 = none
 void note_drawable();    // this thread took a drawable
+bool merge_presents();   // kMerge
 // The frame rate limit (its period, 0 = none) goes into the tick distance. True: the ticks pace the game, no sleep.
 bool take_limit(int64_t period_ns);
 void note_game_commit(int64_t now_ns);  // a command buffer without a present was committed outside a tick

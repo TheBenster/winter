@@ -195,6 +195,43 @@ void pace_next_drawable() {
     }
 }
 
+// The present of a display link frame (present_clock). Unity's callback takes a drawable, copies the finished frame into
+// it and commits; the copy's completed handler then calls -[CAMetalDrawable present], which needs a command buffer of
+// its own here (layout change or composite copy). By then the render thread has committed the first part of the next
+// frame, and the GPU runs in order: that present waited for it, 5 ms on average and up to 28 ms after the tick. Once
+// the game has shown this pattern, the present goes with the copy's own command buffer, as -presentDrawable: would.
+namespace tick_present {
+constexpr uint32_t kLearn = 8;
+std::atomic<uint32_t> g_seen{0};  // presents that came the long way
+std::atomic<bool> g_off{false};   // a drawable presented here was never presented by the game
+thread_local MlrCAMetalDrawable* t_drawable = nullptr;  // taken in the running callback, retained
+
+void taken(MlrCAMetalDrawable* d) {
+    if (t_drawable) objc::release_object(std::exchange(t_drawable, nullptr));
+    if (d->tick_ns == 0) return;
+    objc::retain_object(d);
+    t_drawable = d;
+}
+
+// -[CAMetalDrawable present]: true when there is nothing left to do.
+bool game_presents(MlrCAMetalDrawable* d) {
+    if (d->tick_presented) {
+        d->present_called = true;
+        return true;
+    }
+    if (d->tick_ns != 0 && d->tick_commits == 1 && g_seen.fetch_add(1, std::memory_order_relaxed) + 1 == kLearn) {
+        MLR_LOGI(kTag, "Display link presents: from now on with the command buffer that writes the drawable");
+    }
+    return false;
+}
+
+void ended(MlrCAMetalDrawable* d) {
+    if (d->tick_presented && !d->present_called && !g_off.exchange(true, std::memory_order_relaxed)) {
+        MLR_LOGW(kTag, "Display link presents: a drawable was never presented by the game, back to its own -present");
+    }
+}
+}  // namespace tick_present
+
 void* layer_next_drawable(MlrCAMetalLayer* l, objc::SEL) {
     if (static std::atomic<int> s_n{0}; s_n.fetch_add(1, std::memory_order_relaxed) < 6) {
         MLR_LOGI(kTag, "nextDrawable #%d on thread %d (caller %p)", s_n.load(std::memory_order_relaxed),
@@ -261,6 +298,7 @@ void* layer_next_drawable(MlrCAMetalLayer* l, objc::SEL) {
     drw->acquire_sem = acq_sem;
     drw->tick_ns = present_clock::current_tick();
     present_clock::note_drawable();
+    tick_present::taken(drw);
     // +0 like -[CAMetalLayer nextDrawable]: the caller's pool owns it; presentDrawable: retains it until the
     // presenting command buffer completed.
     objc::set_object_dtor(drw, &drawable_dtor);

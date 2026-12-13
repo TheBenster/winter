@@ -228,11 +228,28 @@ bool commit_needs_exclusive(const MlrMTLCommandBuffer* cb, const fg_present::Fra
 void cb_commit_locked(MlrMTLCommandBuffer* cb, PendingPresent& pp, fg_present::Frame& fg_frame,
                       const RecOrExclusive& lock) MLR_REQUIRES_SHARED(g_vk_cmd_mtx);
 
+namespace tick_present {
+// A commit inside a display link callback: the first one after the drawable was taken writes it.
+void on_commit(MlrMTLCommandBuffer* cb) {
+    MlrCAMetalDrawable* d = t_drawable;
+    if (!d) return;
+    ++d->tick_commits;
+    if (d->tick_commits == 1 && !cb->pending_present && present_clock::merge_presents() &&
+        !g_off.load(std::memory_order_relaxed) && g_seen.load(std::memory_order_relaxed) >= kLearn) {
+        d->tick_presented = true;
+        cb_present_drawable(cb, nullptr, d);
+        t_drawable = nullptr;
+        objc::release_object(d);
+    }
+}
+}  // namespace tick_present
+
 void cb_commit(MlrMTLCommandBuffer* cb, objc::SEL) {
     if (!cb || !g_vk || cb->committed.exchange(true, std::memory_order_acq_rel)) return;
     cb->commit_call_ns = mono_now_ns();
     cb->commit_tid = static_cast<int32_t>(gettid());
     cb->lock_wait_at_commit_ns = stage0::rec_lock_wait_ns();
+    if (present_clock::current_tick() != 0) tick_present::on_commit(cb);
     cb->presents = cb->pending_present != nullptr;
     if (!cb->presents && present_clock::current_tick() == 0) present_clock::note_game_commit(cb->commit_call_ns);
     PendingPresent pp;
