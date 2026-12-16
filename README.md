@@ -11,8 +11,11 @@ Winter runs the macOS version of **The Long Dark** (Steam, 2.61, Apple silicon) 
 WINTERMUTE 1–5 run on the device's processor directly, without emulation: the engine loads the game's own code, stands in for
 the part of macOS it needs, and translates Metal to Vulkan.
 
-**You need your own official copy of the game for Mac from Steam.** There are no game files in the launcher: choose the folder with your
-copy or download it from your own Steam account.
+> [!IMPORTANT]
+> **You need your own official copy of the game for Mac from Steam. The Windows version will not work.**
+>
+> "Download from Steam" in the launcher takes the Mac version from your account by itself. If you copy a folder, it must hold
+> the Mac version, not the one from a Windows PC. There are no game files in the launcher.
 
 ![Main screen](screenshots/menu-en.jpg)
 
@@ -57,7 +60,7 @@ devices.
 
 ### What you need
 
-- Your own official copy of The Long Dark for Mac from Steam, version 2.61.
+- Your own official copy of The Long Dark for Mac from Steam, version 2.61. The Windows version will not work.
 - Android 12 or newer, arm64, no root.
 - A Snapdragon with Adreno 7xx or 8xx and Vulkan 1.3.
 - About 35 GB for the game with its add-ons and a couple of gigabytes for shaders.
@@ -114,8 +117,11 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 идут на процессоре устройства напрямую, без эмуляции: движок загружает её собственный код и заменяет нужную ей часть macOS,
 а Metal переводит в Vulkan.
 
-**Нужна своя официальная копия игры для Mac из Steam.** Файлов игры в лаунчере нет: укажи папку со своей копией или скачай её из своего
-аккаунта Steam.
+> [!IMPORTANT]
+> **Нужна своя официальная копия игры для Mac из Steam. Версия для Windows не подойдёт.**
+>
+> «Скачать из Steam» в лаунчере само берёт версию для Mac из твоего аккаунта. Если переносишь папку, в ней должна быть
+> версия для Mac, а не с компьютера на Windows. Файлов игры в лаунчере нет.
 
 ![Главный экран](screenshots/menu.jpg)
 
@@ -159,7 +165,7 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 
 ### Что нужно
 
-- Своя официальная копия The Long Dark для Mac из Steam, версия 2.61.
+- Своя официальная копия The Long Dark для Mac из Steam, версия 2.61. Версия для Windows не подойдёт.
 - Android 12 или новее, arm64, без root.
 - Snapdragon с Adreno 7xx или 8xx и Vulkan 1.3.
 - Около 35 ГБ для игры с дополнениями и пара гигабайт для шейдеров.
