@@ -11,6 +11,7 @@ The APK carries these texts under `assets/licenses/`:
 | `LICENSE.txt` | `LICENSE` |
 | `THIRD_PARTY_NOTICES.md` | this file |
 | `AMD-FidelityFX-MIT.txt` | `runtime/third_party/fsr3/LICENSE.txt` |
+| `Sofia-Sans-OFL.txt` | `android-app/src/main/assets/licenses/Sofia-Sans-OFL.txt` |
 | `Kotlin-Apache-2.0.txt`, `Kotlin-NOTICE.txt` | `license/LICENSE.txt` and `license/NOTICE.txt` of the Kotlin compiler used for the build |
 | `Steam-LIBRARIES.txt`, `Steam-*.txt` | the list in `tools/steam_libs.py` (`NOTICE`) and the licence / notice files found inside those libraries |
 
@@ -24,6 +25,7 @@ installs. The user supplies these.
 | AMD FidelityFX Super Resolution 1 (EASU, RCAS) | MIT | `runtime/graphics/metal/shaders/mtlfx_rcas.comp`, `fsr1_easu.frag`, `fsr1_rcas.frag` | yes, as SPIR-V inside `libmachlator.so` |
 | Qualcomm Snapdragon Game Super Resolution 1 and 2 | BSD-3-Clause | `runtime/graphics/metal/shaders/sgsr1.frag`, `sgsr2_convert.comp`, `sgsr2_upscale.comp` | yes, as SPIR-V inside `libmachlator.so` |
 | AMD FidelityFX Super Resolution 3.1: upscaler, frame interpolation, optical flow (FidelityFX SDK 1.1.4) | MIT | `runtime/third_party/fsr3/` | yes, as SPIR-V inside `libmachlator.so` |
+| Sofia Sans Extra Condensed and Semi Condensed 4.101 (fonts) | SIL OFL 1.1 | `android-app/src/main/assets/ui/fonts/head.ttf`, `body.ttf` | yes, in `assets/ui/fonts/` |
 | Kotlin standard library | Apache-2.0 | dexed from the Kotlin compiler distribution | yes, in `classes.dex` |
 | Libraries of the launcher's Steam client: JavaSteam and what it needs at run time (see below) | MIT, BSD, Apache-2.0 | downloaded from Maven Central by `tools/steam_libs.py`; not in the repository | yes, in `classes.dex`; zstd-jni also as `libzstd-jni-*.so` |
 | LLVM libc++ / libc++abi (Android NDK) | Apache-2.0 WITH LLVM-exception | statically linked | yes, in every `.so` |
