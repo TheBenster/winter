@@ -17,7 +17,7 @@ There are no game files in the launcher: you need your own copy, as a folder or 
 
 | The game, 1280 × 720 | Graphics |
 | --- | --- |
-| ![The game](screenshots/game.jpg) | ![Graphics](screenshots/graphics.jpg) |
+| ![The game](screenshots/game.jpg) | ![Graphics](screenshots/graphics-en.jpg) |
 
 ### Frame rate
 
@@ -115,6 +115,10 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 Файлов игры в лаунчере нет: нужна своя копия, папкой или загрузкой из своего аккаунта Steam.
 
 ![Главный экран](screenshots/menu.jpg)
+
+| Игра, 1280 × 720 | Графика |
+| --- | --- |
+| ![Игра](screenshots/game.jpg) | ![Графика](screenshots/graphics.jpg) |
 
 ### Сколько кадров
 
