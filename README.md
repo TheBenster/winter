@@ -2,8 +2,6 @@
 
 [English](#english) · [Русский](#русский)
 
-![Winter](screenshots/menu.jpg)
-
 ## English
 
 **Engine: [Machlator](https://github.com/K1rAQu/Machlator) by K1rAQu** (MIT). Winter is built on it: the engine runs the Mac
@@ -14,6 +12,8 @@ WINTERMUTE 1–5 run on the device's processor directly, without emulation: the 
 the part of macOS it needs, and translates Metal to Vulkan.
 
 There are no game files in the launcher: you need your own copy, as a folder or downloaded from your own Steam account.
+
+![Main screen](screenshots/menu-en.jpg)
 
 | The game, 1280 × 720 | Graphics |
 | --- | --- |
@@ -79,7 +79,7 @@ An update installs over the old version and keeps the saves. You can also export
 | `runtime` | the engine: Mach-O loader, Darwin system layer, Objective-C, frameworks, Metal on top of Vulkan |
 | `tools` | the build and file inspection |
 | `tests` | checks that run on a PC |
-| `screenshots` | pictures from the AYN Odin 3 |
+| `screenshots` | pictures for this page |
 
 Logs: `Android/data/com.winter.tld/files/logs/winter_<date>.log`.
 
@@ -113,6 +113,8 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 а Metal переводит в Vulkan.
 
 Файлов игры в лаунчере нет: нужна своя копия, папкой или загрузкой из своего аккаунта Steam.
+
+![Главный экран](screenshots/menu.jpg)
 
 ### Сколько кадров
 
@@ -172,7 +174,7 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 | `runtime` | движок: загрузчик Mach-O, системный слой Darwin, Objective-C, фреймворки, Metal поверх Vulkan |
 | `tools` | сборка и разбор файлов |
 | `tests` | проверки на ПК |
-| `screenshots` | снимки с AYN Odin 3 |
+| `screenshots` | картинки для этой страницы |
 
 Журналы: `Android/data/com.winter.tld/files/logs/winter_<дата>.log`.
 
