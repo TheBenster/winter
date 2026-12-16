@@ -1,6 +1,7 @@
 MIT License
 
 Copyright (c) 2026 K1rAQu and the CyPort-Android contributors
+Copyright (c) 2026 the Winter contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,17 +20,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
--------------------------------------------------------------------------------
-
-This licence covers the code written for CyPort-Android. Some directories hold
-third-party code under its own licence, and that licence applies there:
-
-  runtime/third_party/fsr3/   MIT, Advanced Micro Devices (see its LICENSE.txt)
-
-A few shaders are ports of AMD FidelityFX FSR 1 (MIT) and Qualcomm Snapdragon
-Game Super Resolution 1 (BSD-3-Clause). THIRD_PARTY_NOTICES.md lists every
-third-party component, its licence and where it is used.
-
-The Long Dark is not part of this project. Its files, and any GPU driver the
-user installs, are the user's own and are not covered by this licence.

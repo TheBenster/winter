@@ -100,8 +100,11 @@ An update installs over the app only if it is signed with the same key. The firs
 
 The engine is [Machlator](https://github.com/K1rAQu/Machlator) (MIT, © 2026 K1rAQu and the CyPort-Android contributors),
 which grew out of [CyPort-Android](https://github.com/K1rAQu/CyPort-Android) and
-[CyPort](https://github.com/Thijs2004/CyPort). The licence is in [LICENSE](LICENSE), other third-party code in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the app carries the same texts.
+[CyPort](https://github.com/Thijs2004/CyPort).
+
+**Winter is open under the same MIT licence:** the launcher, its pictures, the adaptation and the optimisation. You may use,
+change and share them if you keep the licence text. It is in [LICENSE](LICENSE), other third-party code in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 This is an unofficial project, not connected with Hinterland Studio, Valve, Apple or Qualcomm. Names belong to their owners.
 The launcher's pictures were painted for it; the picture of the game belongs to Hinterland Studio.
@@ -204,8 +207,11 @@ Kotlin и Android SDK / NDK скрипт находит сам или скачи
 
 Движок — [Machlator](https://github.com/K1rAQu/Machlator) (MIT, © 2026 K1rAQu and the CyPort-Android contributors),
 выросший из [CyPort-Android](https://github.com/K1rAQu/CyPort-Android) и
-[CyPort](https://github.com/Thijs2004/CyPort). Текст лицензии — в [LICENSE](LICENSE), остальной код третьих сторон —
-в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); те же тексты лежат в самом приложении.
+[CyPort](https://github.com/Thijs2004/CyPort).
+
+**«Зима» открыта под той же лицензией MIT:** лаунчер, его картинки, адаптация и оптимизация. Их можно использовать, менять и
+распространять, если сохранить текст лицензии. Он в [LICENSE](LICENSE), остальной код третьих сторон — в
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Это неофициальный проект, не связанный с Hinterland Studio, Valve, Apple или Qualcomm. Названия принадлежат их
 владельцам. Картинки лаунчера нарисованы для него, снимок игры принадлежит Hinterland Studio.
