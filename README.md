@@ -1,31 +1,160 @@
-# Зима / Winter
+# Winter / Зима
 
-[English](README.en.md)
+[English](#english) · [Русский](#русский)
 
-Лаунчер, который запускает macOS-версию **The Long Dark** (Steam, 2.61, Apple silicon) на Android. Игра, её дополнение
-и WINTERMUTE 1–5 идут на процессоре устройства напрямую, без эмуляции: движок загружает её собственный код и заменяет
-нужную ей часть macOS, а Metal переводит в Vulkan.
+![Winter](screenshots/menu.jpg)
+
+## English
+
+**Engine: [Machlator](https://github.com/K1rAQu/Machlator) by K1rAQu** (MIT). Winter is built on it: the engine runs the Mac
+game on Android, and here it was tuned for one game and given a launcher of its own.
+
+Winter runs the macOS version of **The Long Dark** (Steam, 2.61, Apple silicon) on Android. The game, its add-on and
+WINTERMUTE 1–5 run on the device's processor directly, without emulation: the engine loads the game's own code, stands in for
+the part of macOS it needs, and translates Metal to Vulkan.
+
+There are no game files in the launcher: you need your own copy, as a folder or downloaded from your own Steam account.
+
+| The game, 1280 × 720 | Graphics |
+| --- | --- |
+| ![The game](screenshots/game.jpg) | ![Graphics](screenshots/graphics.jpg) |
+
+### Frame rate
+
+**60 fps outdoors in Survival** at 1280 × 720 on Ultra.
+
+| Scene | Before | Now |
+| --- | --- | --- |
+| Survival, outdoors, camera turning | 57–59 fps, 7–15 % of frames uneven, gaps up to 50 ms | **60 fps**, about 3000 frames in a row even, longest gap 16.5 ms |
+| WINTERMUTE, episode 5, the heaviest scene | 31–33 fps | **54–55 fps** |
+| Survival menu | | **60 fps**, about 55 in red light |
+
+Measured on the AYN Odin 3 with Turnip Gen8 V39 and the frame limit at 60, on engine builds 0.3.73–0.3.89. "Before" is the same
+engine ahead of the change.
+
+### What was optimised
+
+The engine went through a deep optimisation for The Long Dark:
+
+- **Light on the GPU.** The game blends every lamp into a separate light buffer. These passes now run in the GPU's own fast
+  tile memory where that pays off. In the heaviest scene of episode 5 a frame takes the GPU 16–17 ms instead of 30–32.
+- **Even frames.** Each frame starts on a refresh of the screen and is shown on a refresh chosen for it. Before, the game kept
+  a rhythm of its own: two frames a second were drawn and never shown, and the picture jerked when the camera turned.
+- **Shorter way to the screen.** Showing a frame no longer waits for the next one: three command buffers a frame instead of
+  four, 10 ms instead of 23 at full GPU load.
+- **Processor cores.** Unity's helper threads moved to the cores below the fastest two, which are left to the main and render
+  threads. The main thread is interrupted 947 times a second instead of 6054.
+- **Processor clocks.** Android is asked to finish the processor's work in 75 % of the frame, so the clocks rise before a frame is late.
+- **Memory.** A leak of about 120 MB a minute is fixed.
+
+From Machlator itself: shaders built before the game starts, and the FSR 1 and SGSR 1 upscalers that bring 720p to 1080p.
+
+### Where it was tested
+
+**Only on the AYN Odin 3** (Snapdragon 8 Elite, Adreno 830, Android 15) with the Turnip driver. It may not start on other
+devices.
+
+### What you need
+
+- Android 12 or newer, arm64, no root.
+- A Snapdragon with Adreno 7xx or 8xx and Vulkan 1.3.
+- About 35 GB for the game with its add-ons and a couple of gigabytes for shaders.
+
+### Getting started
+
+1. Install `Winter.apk`.
+2. Press "Choose folder" if the game for Mac is already on the device, or "Download from Steam". The launcher asks for
+   access to files.
+3. Under "Driver" you can add a driver from a file.
+4. Pick the game. The first start builds shaders and takes longer.
+
+An update installs over the old version and keeps the saves. You can also export them: "More" → "Export".
+
+### What is where
+
+| Folder | What is in it |
+| --- | --- |
+| `android-app/src/main/kotlin` | the launcher: `Winter*.kt` is the screen, the start and the loading picture, `GameActivity.kt` the game's screen, `Pad*.kt` the on-screen buttons, `Steam*.kt` and `Store*.kt` the download |
+| `android-app/src/main/assets/ui` | the launcher's page (HTML, fonts, pictures) |
+| `runtime` | the engine: Mach-O loader, Darwin system layer, Objective-C, frameworks, Metal on top of Vulkan |
+| `tools` | the build and file inspection |
+| `tests` | checks that run on a PC |
+| `screenshots` | pictures from the AYN Odin 3 |
+
+Logs: `Android/data/com.winter.tld/files/logs/winter_<date>.log`.
+
+### Building
+
+`python tools/build_apk.py` (or `build.bat`, `build.sh`) builds `work/Winter.apk`. It needs Python 3.9+; the script finds the
+JDK, the Kotlin compiler and the Android SDK / NDK itself or downloads them into `.deps/`. Every build gets a new version.
+
+An update installs over the app only if it is signed with the same key. The first build makes the key in
+`work/debug.keystore`; it never goes into the repository. The `WINTER_KEYSTORE` variable names another file.
+
+### Authors and licences
+
+The engine is [Machlator](https://github.com/K1rAQu/Machlator) (MIT, © 2026 K1rAQu and the CyPort-Android contributors),
+which grew out of [CyPort-Android](https://github.com/K1rAQu/CyPort-Android) and
+[CyPort](https://github.com/Thijs2004/CyPort). The licence is in [LICENSE](LICENSE), other third-party code in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the app carries the same texts.
+
+This is an unofficial project, not connected with Hinterland Studio, Valve, Apple or Qualcomm. Names belong to their owners.
+The launcher's pictures were painted for it; the picture of the game belongs to Hinterland Studio.
+
+---
+
+## Русский
+
+**Движок: [Machlator](https://github.com/K1rAQu/Machlator), автор K1rAQu** (MIT). «Зима» сделана на нём: движок запускает игру
+для Mac на Android, а здесь он настроен под одну игру и получил свой лаунчер.
+
+«Зима» запускает macOS-версию **The Long Dark** (Steam, 2.61, Apple silicon) на Android. Игра, её дополнение и WINTERMUTE 1–5
+идут на процессоре устройства напрямую, без эмуляции: движок загружает её собственный код и заменяет нужную ей часть macOS,
+а Metal переводит в Vulkan.
 
 Файлов игры в лаунчере нет: нужна своя копия, папкой или загрузкой из своего аккаунта Steam.
 
-![Главный экран](screenshots/menu.jpg)
+### Сколько кадров
 
-| Игра, 1280 × 720 | Графика |
-| --- | --- |
-| ![Игра](screenshots/game.jpg) | ![Графика](screenshots/graphics.jpg) |
+**60 к/с на улице в Выживании** при 1280 × 720 на «Ультра».
 
-## Где проверено
+| Сцена | Было | Стало |
+| --- | --- | --- |
+| Выживание, улица, поворот камеры | 57–59 к/с, 7–15 % кадров неровные, паузы до 50 мс | **60 к/с**, около 3000 кадров подряд ровные, самая долгая пауза 16,5 мс |
+| WINTERMUTE, эпизод 5, самая тяжёлая сцена | 31–33 к/с | **54–55 к/с** |
+| Меню выживания | | **60 к/с**, при красном свете около 55 |
+
+Замеры на AYN Odin 3 с Turnip Gen8 V39 и лимитом 60 кадров, на сборках движка 0.3.73–0.3.89. «Было» — тот же движок до правки.
+
+### Что оптимизировано
+
+Движок прошёл глубокую оптимизацию под The Long Dark:
+
+- **Свет на видеокарте.** Каждую лампу игра накладывает на отдельный буфер света. Теперь эти проходы идут в собственной
+  быстрой памяти видеокарты там, где это выгодно. В самой тяжёлой сцене эпизода 5 кадр занимает у неё 16–17 мс вместо 30–32.
+- **Ровные кадры.** Каждый кадр начинается с обновлением экрана и показывается в назначенное ему обновление. Раньше игра шла
+  в своём ритме: два кадра в секунду рисовались и не показывались, и картинка дёргалась при повороте камеры.
+- **Короче путь до экрана.** Показ кадра больше не ждёт следующего: три буфера команд на кадр вместо четырёх, 10 мс вместо 23
+  при полной загрузке видеокарты.
+- **Ядра процессора.** Вспомогательные потоки Unity ушли с двух самых быстрых ядер, они остались главному потоку и потоку
+  отрисовки. Главный поток прерывается 947 раз в секунду вместо 6054.
+- **Частоты процессора.** Android получает просьбу укладывать работу процессора в 75 % кадра, и частоты растут до того, как кадр опоздает.
+- **Память.** Исправлена утечка около 120 МБ в минуту.
+
+От самого Machlator: сборка шейдеров до запуска игры и апскейлеры FSR 1 и SGSR 1, которые доводят 720p до 1080p.
+
+### Где проверено
 
 **Только на AYN Odin 3** (Snapdragon 8 Elite, Adreno 830, Android 15) с драйвером Turnip. На других устройствах может не
 запуститься.
 
-## Что нужно
+### Что нужно
 
 - Android 12 или новее, arm64, без root.
 - Snapdragon с Adreno 7xx или 8xx и Vulkan 1.3.
 - Около 35 ГБ для игры с дополнениями и пара гигабайт для шейдеров.
 
-## Как начать
+### Как начать
 
 1. Установить `Winter.apk`.
 2. Нажать «Выбрать папку», если игра для Mac уже на устройстве, или «Скачать из Steam». Лаунчер попросит доступ к файлам.
@@ -34,7 +163,7 @@
 
 Обновление ставится поверх прежней версии, сохранения остаются. Их можно и выгрузить: «Ещё» → «Выгрузить».
 
-## Что где
+### Что где
 
 | Папка | Что в ней |
 | --- | --- |
@@ -47,7 +176,7 @@
 
 Журналы: `Android/data/com.winter.tld/files/logs/winter_<дата>.log`.
 
-## Сборка
+### Сборка
 
 `python tools/build_apk.py` (или `build.bat`, `build.sh`) собирает `work/Winter.apk`. Нужен Python 3.9+; JDK, компилятор
 Kotlin и Android SDK / NDK скрипт находит сам или скачивает в `.deps/`. Каждая сборка получает новую версию.
@@ -55,7 +184,7 @@ Kotlin и Android SDK / NDK скрипт находит сам или скачи
 Обновление ставится поверх, только если подписано тем же ключом. Ключ создаётся при первой сборке в
 `work/debug.keystore`, в репозиторий он не попадает. Другой файл указывает переменная `WINTER_KEYSTORE`.
 
-## Авторы и лицензии
+### Авторы и лицензии
 
 Движок — [Machlator](https://github.com/K1rAQu/Machlator) (MIT, © 2026 K1rAQu and the CyPort-Android contributors),
 выросший из [CyPort-Android](https://github.com/K1rAQu/CyPort-Android) и
