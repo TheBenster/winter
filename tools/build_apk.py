@@ -540,7 +540,11 @@ def main() -> int:
     for so in steam_libs.native_for_apk(download=not args.no_download):
         shutil.copy2(so, WORK / "lib" / "arm64-v8a" / so.name)
     native_libs = sorted((WORK / "lib" / "arm64-v8a").glob("*.so"))
-    keystore = ROOT / "work" / "debug.keystore"
+    # Android installs an update only over an app signed with the same key: every release needs the same file. It is not in
+    # the repository; WINTER_KEYSTORE names it when the build runs in another folder. Without one a new key is made.
+    keystore = Path(os.environ["WINTER_KEYSTORE"]) if os.environ.get("WINTER_KEYSTORE") else ROOT / "work" / "debug.keystore"
+    if os.environ.get("WINTER_KEYSTORE") and not keystore.is_file():
+        raise SystemExit(f"WINTER_KEYSTORE: no such file: {keystore}")
     if not keystore.exists():
         run([
             KEYTOOL,
