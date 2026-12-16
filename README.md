@@ -71,7 +71,7 @@ From Machlator itself: shaders built before the game starts, and the FSR 1 and S
 1. Install `Winter.apk`.
 2. Press "Choose folder" if the game for Mac is already on the device, or "Download from Steam". The launcher asks for
    access to files.
-3. Under "Driver" add Turnip Gen8 V39-patched from a file.
+3. Under "Driver" choose the system driver or add your own from a file.
 4. Pick the game. The first start builds shaders and takes longer.
 
 An update installs over the old version and keeps the saves. You can also export them: "More" → "Export".
@@ -179,7 +179,7 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 
 1. Установить `Winter.apk`.
 2. Нажать «Выбрать папку», если игра для Mac уже на устройстве, или «Скачать из Steam». Лаунчер попросит доступ к файлам.
-3. В разделе «Драйвер» добавить Turnip Gen8 V39-patched из файла.
+3. В разделе «Драйвер» выбрать системный или добавить свой из файла.
 4. Выбрать игру. При первом запуске собираются шейдеры, это дольше обычного.
 
 Обновление ставится поверх прежней версии, сохранения остаются. Их можно и выгрузить: «Ещё» → «Выгрузить».
