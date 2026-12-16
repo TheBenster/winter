@@ -27,13 +27,15 @@ the part of macOS it needs, and translates Metal to Vulkan.
 
 **60 fps outdoors in Survival** at 1280 × 720 on Ultra.
 
+**All performance tests were run with the Turnip Gen8 V39-patched driver.** Results with other drivers may differ.
+
 | Scene | Before | Now |
 | --- | --- | --- |
 | Survival, outdoors, camera turning | 57–59 fps, 7–15 % of frames uneven, gaps up to 50 ms | **60 fps**, about 3000 frames in a row even, longest gap 16.5 ms |
 | WINTERMUTE, episode 5, the heaviest scene | 31–33 fps | **54–55 fps** |
 | Survival menu | | **60 fps**, about 55 in red light |
 
-Measured on the AYN Odin 3 with Turnip Gen8 V39-patched and the frame limit at 60, on engine builds
+Measured on the AYN Odin 3 with the frame limit at 60, on engine builds
 0.3.73–0.3.89. "Before" is the same engine ahead of the change.
 
 ### What was optimised
@@ -137,13 +139,16 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 
 **60 к/с на улице в Выживании** при 1280 × 720 на «Ультра».
 
+**Все тесты производительности проводились на драйвере Turnip Gen8 V39-patched.** С другими драйверами результат может
+отличаться.
+
 | Сцена | Было | Стало |
 | --- | --- | --- |
 | Выживание, улица, поворот камеры | 57–59 к/с, 7–15 % кадров неровные, паузы до 50 мс | **60 к/с**, около 3000 кадров подряд ровные, самая долгая пауза 16,5 мс |
 | WINTERMUTE, эпизод 5, самая тяжёлая сцена | 31–33 к/с | **54–55 к/с** |
 | Меню выживания | | **60 к/с**, при красном свете около 55 |
 
-Замеры на AYN Odin 3 с Turnip Gen8 V39-patched и лимитом 60 кадров, на сборках движка 0.3.73–0.3.89. «Было» — тот же движок до правки.
+Замеры на AYN Odin 3 с лимитом 60 кадров, на сборках движка 0.3.73–0.3.89. «Было» — тот же движок до правки.
 
 ### Что оптимизировано
 
