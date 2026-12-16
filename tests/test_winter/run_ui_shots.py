@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, os.environ.get("MACHLATOR_PYLIB", "D:/tld/pylib"))
+if os.environ.get("MACHLATOR_PYLIB"):  # a folder with Pillow, when it is not installed
+    sys.path.insert(0, os.environ["MACHLATOR_PYLIB"])
 from PIL import Image  # noqa: E402
 
 BROWSERS = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Google/Chrome/Application/chrome.exe"]

@@ -13,7 +13,7 @@ import android.graphics.RectF
 
 /**
  * Winter's on-screen buttons: strokes of the brush that paints its menus, the launcher's letters, orange under the
- * finger. The strokes are white masks in assets/pad (D:/tld/design/pad/make.py paints them), tinted here.
+ * finger. The strokes are white masks in assets/pad, tinted here.
  */
 class WinterPainter(ctx: Context) {
     private companion object {
