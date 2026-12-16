@@ -5,7 +5,7 @@ const MOCK = {
   ver: '0.3.90', lang: Q.get('lang') || 'ru', running: false, seek: false, away: '',
   game: { path: 'Games/The Long Dark', ver: '2.61', store: 'Steam', arch: true, okVer: true, okStore: true, ok: true, parts: { survival: '2.61', wm14: '2.25', wm5: '2.56' } },
   gfx: { res: 720, up: 1, sharp: 80, aspect: 0, fps: 60, turbo: 0, heat: 1, hud: 0 }, screen: { w: 1920, h: 1080, ratio: '16:9' },
-  drivers: [{ id: 'turnip', name: 'Turnip Gen8 V39', info: 'Mesa 27.0.0-devel' }], drv: 'turnip', gpu: 'Qualcomm Adreno 830',
+  drivers: [{ id: 'turnip', name: 'Turnip Gen8 V39-patched', info: 'Mesa 27.0.0-devel' }], drv: 'turnip', gpu: 'Qualcomm Adreno 830',
   sh: { total: 517, ready: 517 }, ctl: { pad: false, gyro: false, buzz: true }, saves: 12, log: true,
   licences: ['LICENSE.txt', 'THIRD_PARTY_NOTICES.md', 'AMD-FidelityFX-MIT.txt', 'Kotlin-Apache-2.0.txt', 'Steam-LIBRARIES.txt'],
   steam: { auth: 'SIGNED_OUT', busy: '', error: null, qr: null, mailed: '', wrong: false, loading: false, parent: 'Games', free: 312e9, sets: [] }, prep: null, job: null,

@@ -33,8 +33,8 @@ the part of macOS it needs, and translates Metal to Vulkan.
 | WINTERMUTE, episode 5, the heaviest scene | 31–33 fps | **54–55 fps** |
 | Survival menu | | **60 fps**, about 55 in red light |
 
-Measured on the AYN Odin 3 with Turnip Gen8 V39 and the frame limit at 60, on engine builds 0.3.73–0.3.89. "Before" is the same
-engine ahead of the change.
+Measured on the AYN Odin 3 with Turnip Gen8 V39-patched and the frame limit at 60, on engine builds
+0.3.73–0.3.89. "Before" is the same engine ahead of the change.
 
 ### What was optimised
 
@@ -55,8 +55,9 @@ From Machlator itself: shaders built before the game starts, and the FSR 1 and S
 
 ### Where it was tested
 
-**Only on the AYN Odin 3** (Snapdragon 8 Elite, Adreno 830, Android 15) with the Turnip driver. It may not start on other
-devices.
+**Only on the AYN Odin 3** (Snapdragon 8 Elite, Adreno 830, Android 15). It may not start on other devices.
+
+**All tests were done with the Turnip Gen8 V39-patched driver.** Other drivers may behave differently.
 
 ### What you need
 
@@ -70,7 +71,7 @@ devices.
 1. Install `Winter.apk`.
 2. Press "Choose folder" if the game for Mac is already on the device, or "Download from Steam". The launcher asks for
    access to files.
-3. Under "Driver" you can add a driver from a file.
+3. Under "Driver" add Turnip Gen8 V39-patched from a file.
 4. Pick the game. The first start builds shaders and takes longer.
 
 An update installs over the old version and keeps the saves. You can also export them: "More" → "Export".
@@ -142,7 +143,7 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 | WINTERMUTE, эпизод 5, самая тяжёлая сцена | 31–33 к/с | **54–55 к/с** |
 | Меню выживания | | **60 к/с**, при красном свете около 55 |
 
-Замеры на AYN Odin 3 с Turnip Gen8 V39 и лимитом 60 кадров, на сборках движка 0.3.73–0.3.89. «Было» — тот же движок до правки.
+Замеры на AYN Odin 3 с Turnip Gen8 V39-patched и лимитом 60 кадров, на сборках движка 0.3.73–0.3.89. «Было» — тот же движок до правки.
 
 ### Что оптимизировано
 
@@ -163,8 +164,9 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 
 ### Где проверено
 
-**Только на AYN Odin 3** (Snapdragon 8 Elite, Adreno 830, Android 15) с драйвером Turnip. На других устройствах может не
-запуститься.
+**Только на AYN Odin 3** (Snapdragon 8 Elite, Adreno 830, Android 15). На других устройствах может не запуститься.
+
+**Все тесты проводились с драйвером Turnip Gen8 V39-patched.** С другими драйверами игра может вести себя иначе.
 
 ### Что нужно
 
@@ -177,7 +179,7 @@ The launcher's pictures were painted for it; the picture of the game belongs to 
 
 1. Установить `Winter.apk`.
 2. Нажать «Выбрать папку», если игра для Mac уже на устройстве, или «Скачать из Steam». Лаунчер попросит доступ к файлам.
-3. В разделе «Драйвер» можно добавить драйвер из файла.
+3. В разделе «Драйвер» добавить Turnip Gen8 V39-patched из файла.
 4. Выбрать игру. При первом запуске собираются шейдеры, это дольше обычного.
 
 Обновление ставится поверх прежней версии, сохранения остаются. Их можно и выгрузить: «Ещё» → «Выгрузить».
