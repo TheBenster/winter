@@ -25,13 +25,11 @@ SOFTWARE.
 This licence covers the code written for CyPort-Android. Some directories hold
 third-party code under its own licence, and that licence applies there:
 
-  runtime/third_party/lsfg/   GNU General Public License v3.0 (see its LICENSE.bannerlator)
-  runtime/third_party/dxbc/   zlib licence (see its LICENSE.md)
+  runtime/third_party/fsr3/   MIT, Advanced Micro Devices (see its LICENSE.txt)
 
 A few shaders are ports of AMD FidelityFX FSR 1 (MIT) and Qualcomm Snapdragon
 Game Super Resolution 1 (BSD-3-Clause). THIRD_PARTY_NOTICES.md lists every
 third-party component, its licence and where it is used.
 
-Cyberpunk 2077 is not part of this project. Its files, and any Lossless.dll or
-GPU driver the user installs, are the user's own and are not covered by this
-licence.
+The Long Dark is not part of this project. Its files, and any GPU driver the
+user installs, are the user's own and are not covered by this licence.
