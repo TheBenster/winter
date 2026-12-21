@@ -47,6 +47,13 @@ equipped item before pressing it. Run sends Shift, Crouch C, Bag I, Wheel Space,
 Reload R and Esc Escape. These assume default Mac bindings. In MENU, tap to click or
 swipe vertically to scroll. Return to PAD for controller-only screens.
 
+### Battery Saver
+
+Enable **More → Power → Battery Saver** before launching. It caps the game at 30 FPS
+(or your lower limit), requests the same-resolution display mode nearest 60 Hz, disables
+GPU Turbo and enables the heat guard. Android decides the actual refresh rate. Turn it
+off and relaunch to use your saved settings. For less GPU work, lower Resolution in Graphics.
+
 ### Frame rate
 
 **60 fps outdoors in Survival** at 1280 × 720 on Ultra.

@@ -36,13 +36,13 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
     private var fingers = 0
     private val monitor = object : Runnable {
         override fun run() {
-            if (mode != Mode.AUTO || !controlsEnabled || !isAttachedToWindow) return
+            if (mode != Mode.AUTO || !controlsEnabled || !isAttachedToWindow || !hasWindowFocus()) return
             val menu = MachlatorJni.nativeCursorMode() != 2
             if (menu != touch.menu) {
                 touch.switchMenu(menu)
                 wake()
             }
-            postDelayed(this, 100)
+            postDelayed(this, if (fingers == 0) 400L else 100L)
         }
     }
     private fun refreshMode() {
@@ -153,7 +153,10 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
     /** The window lost the focus (a system dialog, the notification shade): no "up" may come for what is held. */
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) reset()
+        if (hasWindowFocus) refreshMode() else {
+            removeCallbacks(monitor)
+            reset()
+        }
     }
 
     /** Neutral state to the game. */

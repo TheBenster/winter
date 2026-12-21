@@ -262,7 +262,7 @@ class WinterActivity : Activity() {
             put("drv", Winter.driverId(this@WinterActivity).takeIf { id -> drivers.any { it.id == id } } ?: "")
             put("gpu", gpu)
             put("sh", JSONObject().put("total", shaders.first).put("ready", shaders.second))
-            put("ctl", JSONObject().put("pad", live.padEnabled).put("gyro", live.gyro).put("buzz", live.rumble))
+            put("ctl", JSONObject().put("pad", live.padEnabled).put("gyro", live.gyro).put("buzz", live.rumble).put("battery", live.batterySaver))
             put("saves", saves)
             put("log", log != null)
             put("licences", JSONArray(licences))
@@ -412,6 +412,7 @@ class WinterActivity : Activity() {
                 when (v) {
                     "pad" -> s.padEnabled = !s.padEnabled
                     "gyro" -> s.gyro = !s.gyro
+                    "battery" -> s.batterySaver = !s.batterySaver
                     "buzz" -> s.rumble = !s.rumble
                 }
                 s.save(this)

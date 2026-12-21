@@ -247,7 +247,20 @@ private fun compactTests() {
     check("collapse clears held direction", s.out.neutral && !s.pad.shown(d))
 }
 
+private fun powerTests() {
+    val eco = com.K1rAQu.Machlator.PowerPolicy(true)
+    val normal = com.K1rAQu.Machlator.PowerPolicy(false)
+    val rates = listOf(30f,59.94f,90f,120f)
+    eq("saver chooses near 60Hz", eco.display(rates) { it }, 59.94f)
+    eq("normal keeps fastest", normal.display(rates) { it }, 120f)
+    eq("fixed display", eco.display(listOf(90f)) { it }, 90f)
+    eq("saver limits", listOf(0,24,30,60,120).map(eco::fps), listOf(30,24,30,30,30))
+    check("saver overrides", eco.turbo(2) == 0 && eco.heatGuard(false))
+    check("normal keeps preferences", normal.fps(0) == 0 && normal.turbo(2) == 2 && !normal.heatGuard(false))
+}
+
 fun main() {
+    powerTests()
     nativeTests()
     compactTests()
     floatingTests()

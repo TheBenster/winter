@@ -154,6 +154,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var meters: GameMeters
     private lateinit var pad: PadView
     private lateinit var gyroAim: GyroAim
+    private lateinit var power: PowerPolicy
     private lateinit var live: LiveSettings
     private val ui = Handler(Looper.getMainLooper())
 
@@ -182,6 +183,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         GameLibrary.select(this, intent.getStringExtra(EXTRA_GAME_ID))  // before any setting is read: they are filed per game
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         live = LiveSettings.load(this)
+        power = PowerPolicy(live.batterySaver)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         fun whole() = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER)
@@ -312,8 +314,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         launched = true
         val displayHz = (display?.refreshRate ?: 60f).let { if (it in 24f..480f) it else 60f }
         sentDisplayHz = displayHz  // the start value goes through nativeRunGame; changes through checkDisplayRate
-        MachlatorJni.nativeSetFpsLimit(live.fpsLimit)
-        MachlatorJni.nativeSetThermalGuard(live.thermalGuard)
+        MachlatorJni.nativeSetFpsLimit(power.fps(live.fpsLimit))
+        MachlatorJni.nativeSetThermalGuard(power.heatGuard(live.thermalGuard))
         MachlatorJni.nativeSetCompileMode(COMPILE_FAST)
         MachlatorJni.nativeSetLowLatency(false)
         MachlatorJni.nativeSetPresentUpscaler(live.spatialUpscaler, live.spatialSharpness)
@@ -350,7 +352,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 extra(EXTRA_LOG_PATH),
                 extra(EXTRA_VK_DRIVER_DIR),
                 extra(EXTRA_VK_DRIVER_LIB),
-                intent.getIntExtra(EXTRA_GPU_TURBO, LiveSettings.TURBO_OFF),
+                power.turbo(intent.getIntExtra(EXTRA_GPU_TURBO, LiveSettings.TURBO_OFF)),
                 displayHz,
                 extra(EXTRA_APP_BUNDLE),
                 extra(EXTRA_EXE_PATH),
@@ -477,35 +479,26 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         MachlatorJni.nativeSetDisplayRate(hz)
     }
 
-    /**
-     * While the game runs, the display stays at its fastest mode at the current resolution, asked for twice:
-     *  - the window's preferredDisplayModeId (the mode itself), and
-     *  - a frame-rate vote on the game's surface (Surface.setFrameRate, FIXED_SOURCE, change always). The vote replaces
-     *    the system's guess of the content's frame rate: without it adaptive-refresh panels follow the game's fps down
-     *    and up, and every switch is a frame shown late or twice. A frame that misses a 30 Hz refresh waits 33 ms; at
-     *    120 Hz it waits 8 ms.
-     * Both are requests: the system's own limits win (the refresh-rate setting, battery saver, heat), and the rate the
-     * display really runs at reaches frame pacing through checkDisplayRate.
-     */
+    // Vote for the same mode on the window and surface. Android can override both.
     private fun updatePreferredDisplayMode() {
         val d = display ?: return
         val cur = d.mode
         val sameSize = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
-        val fastest = sameSize.maxByOrNull { it.refreshRate } ?: return
-        if (fastest.modeId != requestedModeId) {
-            requestedModeId = fastest.modeId
-            window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
+        val preferred = power.display(sameSize) { it.refreshRate } ?: return
+        if (preferred.modeId != requestedModeId) {
+            requestedModeId = preferred.modeId
+            window.attributes = window.attributes.apply { preferredDisplayModeId = preferred.modeId }
             val rates = sameSize.map { String.format(Locale.US, "%.0f", it.refreshRate) }.distinct().joinToString(" / ")
             MachlatorJni.nativeLogLine(String.format(Locale.US,
-                "Display mode: the game runs at the fastest mode %d (%.0f Hz, %dx%d; modes at this size: %s Hz; now %.0f Hz)",
-                fastest.modeId, fastest.refreshRate, cur.physicalWidth, cur.physicalHeight, rates, d.refreshRate))
+                "Display mode: requested mode %d (%.0f Hz, %dx%d; modes at this size: %s Hz; now %.0f Hz)",
+                preferred.modeId, preferred.refreshRate, cur.physicalWidth, cur.physicalHeight, rates, d.refreshRate))
         }
         val surface = surfaceView.holder.surface
-        if (!surface.isValid || (surface === votedSurface && fastest.refreshRate == votedSurfaceHz)) return
+        if (!surface.isValid || (surface === votedSurface && preferred.refreshRate == votedSurfaceHz)) return
         votedSurface = surface  // also after a failure: no retry every tick
-        votedSurfaceHz = fastest.refreshRate
+        votedSurfaceHz = preferred.refreshRate
         try {
-            surface.setFrameRate(fastest.refreshRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ALWAYS)
+            surface.setFrameRate(preferred.refreshRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ALWAYS)
         } catch (e: Exception) {
             MachlatorJni.nativeLogLine("Display mode: the surface's frame-rate vote failed: $e")
         }

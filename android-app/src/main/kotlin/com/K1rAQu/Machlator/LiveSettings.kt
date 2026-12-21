@@ -14,6 +14,7 @@ class LiveSettings {
     var gpuTurbo = TURBO_OFF
     /** The touch controller. */
     var padEnabled = true
+    var batterySaver = false
     /** Turning the console moves the aim while the left trigger is held. */
     var gyro = false
     /** Percent. */
@@ -37,6 +38,7 @@ class LiveSettings {
 
     private fun toProperties(): Properties = Properties().apply {
         setProperty("gpu_turbo", gpuTurbo.toString())
+        setProperty("battery_saver", batterySaver.toString())
         setProperty("pad_enabled", padEnabled.toString())
         setProperty("gyro_mode", if (gyro) "1" else "0")
         setProperty("gyro_sens", gyroSens.toString())
@@ -118,6 +120,7 @@ class LiveSettings {
             fun int(key: String, fallback: Int): Int = p.getProperty(key)?.trim()?.toIntOrNull() ?: fallback
             fun bool(key: String, fallback: Boolean): Boolean = p.getProperty(key)?.trim()?.let { it == "true" } ?: fallback
             s.gpuTurbo = int("gpu_turbo", s.gpuTurbo).let { if (it in TURBO_OFF..TURBO_KEEP_AWAKE) it else TURBO_OFF }
+            s.batterySaver = bool("battery_saver", false)
             s.padEnabled = bool("pad_enabled", s.padEnabled)
             s.gyro = int("gyro_mode", 0) > 0
             s.gyroSens = int("gyro_sens", s.gyroSens).coerceIn(20, 300)

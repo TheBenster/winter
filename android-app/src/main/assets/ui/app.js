@@ -216,7 +216,7 @@ ${s.loading ? '' : `<div class="btns" style="margin-top: 40px">${btn('refresh', 
     const tog = (id) => `<button type="button" class="tog" role="switch" aria-checked="${S.ctl[id]}" ${K(id, () => act('toggle', id))}>${SMEAR}<span class="two"><b>${T.tg[id][0]}</b><span>${T.tg[id][1]}</span></span><span class="sw ${S.ctl[id] ? 'yes' : ''}"></span></button>`;
     const line = (a, b) => `<div class="act"><div class="two"><b>${a[0]}</b><span>${a[1]}</span></div><div class="btns" style="gap: 12px">${b}</div></div>`;
     return [BG.set, page(T.settings, T.item.more, `<h2 class="sec">${T.saves}</h2>${line(T.sv, btn('exp', 'low', T.exp, () => act('export'), !S.saves) + btn('imp', 'low', T.imp, () => act('import')))}
-<h2 class="sec">${T.ctl}</h2>${tog('pad')}${tog('gyro')}${tog('buzz')}<h2 class="sec">${T.broke}</h2>${line(T.log, btn('log', 'low', T.share, () => act('log'), !S.log))}`,
+<h2 class="sec">${T.ctl}</h2>${tog('pad')}${tog('gyro')}${tog('buzz')}<h2 class="sec">${T.power}</h2>${tog('battery')}<h2 class="sec">${T.broke}</h2>${line(T.log, btn('log', 'low', T.share, () => act('log'), !S.log))}`,
       `<div class="cabin" role="img" aria-label="${T.cabin}"></div><h2 style="font-size: 60px; font-weight: 900; letter-spacing: .04em">${T.name}</h2><p class="pale">${T.about} ${esc(S.ver)}</p>
 ${link('lic', T.lic, () => { lic = { names: S.licences, on: 0, text: '' }; go('lic'); act('licence', lic.names[0]); })}`)];
   },
