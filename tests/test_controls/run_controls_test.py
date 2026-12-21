@@ -22,7 +22,7 @@ import toolchain  # noqa: E402
 
 WORK = ROOT / "work" / "test_controls"
 KT = ROOT / "android-app" / "src" / "main" / "kotlin" / "com" / "K1rAQu" / "Machlator"
-SOURCES = [KT / "PadEngine.kt", Path(__file__).resolve().parent / "ControlsTest.kt"]
+SOURCES = [KT / "PadEngine.kt", KT / "NativeTouch.kt", Path(__file__).resolve().parent / "ControlsTest.kt"]
 
 
 def compile_app(tc: toolchain.Toolchain) -> None:

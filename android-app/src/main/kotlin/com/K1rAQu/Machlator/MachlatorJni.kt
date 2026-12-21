@@ -5,6 +5,9 @@ import android.view.Surface
 
 /** The runtime (libmachlator.so): what the launcher calls in it, and what it calls here by name (vibrate, openUrl, launchApp). */
 object MachlatorJni {
+    @JvmStatic external fun nativeCursorMode(): Int
+    @JvmStatic external fun nativeTouchButton(code: Int, down: Boolean)
+    @JvmStatic external fun nativeTouchMotion(kind: Int, x: Float, y: Float)
     init {
         System.loadLibrary("machlator")
     }

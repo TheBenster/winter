@@ -1,6 +1,7 @@
 // PC test of the on-screen controller (android-app/.../PadEngine.kt): what fingers do, what reaches the game.
 // Run by tests/test_controls/run_controls_test.py.
 
+import com.K1rAQu.Machlator.NativeTouch
 import com.K1rAQu.Machlator.GyroStick
 import com.K1rAQu.Machlator.PadButtons
 import com.K1rAQu.Machlator.PadControl
@@ -245,6 +246,7 @@ private fun compactTests() {
 }
 
 fun main() {
+    nativeTests()
     compactTests()
     floatingTests()
     layoutTests()
@@ -254,4 +256,49 @@ fun main() {
     gyroTests()
     println("\n$checks checks, $failures failed")
     exitProcess(if (failures == 0) 0 else 1)
+}
+private fun nativeTests() {
+    val held = mutableSetOf<Int>()
+    var clicks = 0
+    var scroll = 0f
+    var look = 0f
+    var cursor = 0f
+    val t = NativeTouch(object : com.K1rAQu.Machlator.TouchOutput {
+        override fun button(code: Int, down: Boolean) {
+            if (down) held.add(code) else held.remove(code)
+            if (code == -1 && down) clicks++
+        }
+        override fun relative(x: Float,y: Float) { look += x }
+        override fun absolute(x: Float,y: Float) { cursor = x }
+        override fun scroll(y: Float) { scroll += y }
+    })
+    t.layout(W,H)
+    t.down(1,300f,400f,-.1f,.4f)
+    t.up(1)
+    check("letterbox ignored", clicks == 0)
+    t.down(1,300f,400f,.2f,.4f)
+    t.up(1)
+    check("menu click", cursor == .2f && clicks == 1 && held.isEmpty())
+    t.down(1,300f,400f,.2f,.4f)
+    t.move(1,300f,500f)
+    t.up(1)
+    check("scroll without click", scroll > 0 && clicks == 1)
+    t.down(1,300f,400f,.2f,.4f)
+    t.switchMenu(false)
+    t.up(1)
+    check("cursor lock cancels tap", clicks == 1)
+    t.down(1,300f,500f,.2f,.5f)
+    t.move(1,300f,250f)
+    t.down(2,1200f,500f,.6f,.5f)
+    t.move(2,1300f,500f)
+    val aim = t.buttons.first { it.code == -2 }
+    t.down(3,aim.cx,aim.cy,0f,0f)
+    check("walk, aim and swipe", held == setOf(13,-2) && look > 0)
+    val previous = look
+    t.move(2,1300f,500f)
+    check("stationary thumb stops camera", previous == look)
+    t.sync(intArrayOf(1,2))
+    check("lost aim released", held == setOf(13))
+    t.switchMenu(true)
+    check("menu releases movement", held.isEmpty() && !t.stick.pressed)
 }

@@ -666,3 +666,25 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSurfaceAvailable(JNIEnv* env, jclas
     // Ownership of the acquired window passes to the Metal layer.
     if (window) machlator::gfx::metal::surface_available(window);
 }
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeCursorMode(JNIEnv*, jclass) {
+    return machlator::frameworks::cursor_mode();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeTouchButton(JNIEnv*, jclass, jint code, jboolean down) {
+    using namespace machlator::frameworks;
+    if (code < 0) push_mouse_button(-1 - code, down);
+    else push_key(static_cast<uint16_t>(code), down);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeTouchMotion(JNIEnv*, jclass, jint kind, jfloat x, jfloat y) {
+    using namespace machlator::frameworks;
+    switch (kind) {
+        case 0: push_mouse_move_relative(x, y); break;
+        case 1: push_mouse_move_absolute(x, y); break;
+        case 2: push_mouse_scroll(x, y); break;
+    }
+}

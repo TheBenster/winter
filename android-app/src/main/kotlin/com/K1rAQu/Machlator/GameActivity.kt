@@ -197,7 +197,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.holder.addCallback(this)
         root.addView(surfaceView, whole())
 
-        pad = PadView(this)
+        pad = PadView(this, surfaceView)
         root.addView(pad, whole())
 
         // What the runtime is busy with until the first frame, over the controls: its own keys take touches. Nothing on

@@ -14,7 +14,7 @@ import android.view.View
  * the runtime's GCController. It fades out a few seconds after the last touch and still works then: the first touch
  * acts and brings the picture back.
  */
-class PadView(ctx: Context) : View(ctx), PadSink {
+class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
     private companion object {
         const val FADE_MS = 350L
         const val HIDE_AFTER_MS = 5000L
@@ -22,6 +22,38 @@ class PadView(ctx: Context) : View(ctx), PadSink {
     }
 
     private val engine = PadEngine(this)
+    private enum class Mode { PAD, AUTO, PLAY, MENU }
+    private var mode = Mode.PAD
+    private val touch = NativeTouch(object : TouchOutput {
+        override fun button(code: Int, down: Boolean) = MachlatorJni.nativeTouchButton(code, down)
+        override fun relative(x: Float, y: Float) = MachlatorJni.nativeTouchMotion(0, x, y)
+        override fun absolute(x: Float, y: Float) = MachlatorJni.nativeTouchMotion(1, x, y)
+        override fun scroll(y: Float) = MachlatorJni.nativeTouchMotion(2, 0f, y)
+    })
+    private val switch = Mode.values().associateWith {
+        PadControl(PadControl.Kind.BUTTON, -20, it.name, 0f,0f,0f,0f,9f,4f)
+    }
+    private var fingers = 0
+    private val monitor = object : Runnable {
+        override fun run() {
+            if (mode != Mode.AUTO || !controlsEnabled || !isAttachedToWindow) return
+            val menu = MachlatorJni.nativeCursorMode() != 2
+            if (menu != touch.menu) {
+                touch.switchMenu(menu)
+                wake()
+            }
+            postDelayed(this, 100)
+        }
+    }
+    private fun refreshMode() {
+        removeCallbacks(monitor)
+        when (mode) {
+            Mode.AUTO -> monitor.run()
+            Mode.PLAY -> touch.switchMenu(false)
+            Mode.MENU -> touch.switchMenu(true)
+            Mode.PAD -> Unit
+        }
+    }
     private val painter = WinterPainter(ctx)
 
     /** Off: a real controller is in use, or the player switched the controls off. */
@@ -29,8 +61,9 @@ class PadView(ctx: Context) : View(ctx), PadSink {
         set(v) {
             if (field == v) return
             field = v
-            engine.reset()
+            reset()
             engine.enabled = v
+            refreshMode()
             wake()
         }
 
@@ -41,7 +74,13 @@ class PadView(ctx: Context) : View(ctx), PadSink {
     }
 
     /** The console turned (GyroAim). */
-    fun gyro(yawRight: Float, pitchUp: Float) = engine.gyro(yawRight, pitchUp)
+    fun gyro(yawRight: Float, pitchUp: Float) {
+        if (mode == Mode.PAD) engine.gyro(yawRight, pitchUp)
+        else if (controlsEnabled && touch.aim) {
+            val (x,y) = GyroStick.of(yawRight,pitchUp,engine.gyroSens,engine.gyroInvertX,engine.gyroInvertY)
+            if (x != 0f || y != 0f) MachlatorJni.nativeTouchMotion(0, x*3f, -y*3f)
+        }
+    }
 
     override fun pad(buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, lt: Float, rt: Float) =
         MachlatorJni.nativeSetGamepadState(buttons, lx, ly, rx, ry, lt, rt)
@@ -59,6 +98,13 @@ class PadView(ctx: Context) : View(ctx), PadSink {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
         engine.layout(w.toFloat(), h.toFloat())
+        touch.layout(w.toFloat(),h.toFloat())
+        for (c in switch.values) {
+            c.cx = 16f*engine.unit
+            c.cy = 6f*engine.unit
+            c.hw = 9f*engine.unit
+            c.hh = 4f*engine.unit
+        }
         // Edge swipes over the controls must reach them, not Android's back gesture.
         val m = 4 * engine.unit
         systemGestureExclusionRects = engine.controls.map {
@@ -87,17 +133,20 @@ class PadView(ctx: Context) : View(ctx), PadSink {
             animate().cancel()
         }
         alpha = OPACITY
-        if (engine.pointerCount == 0) postDelayed(fadeOut, HIDE_AFTER_MS)
+        if (fingers == 0) postDelayed(fadeOut, HIDE_AFTER_MS)
         invalidate()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        refreshMode()
         wake()
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(fadeOut)
+        removeCallbacks(monitor)
+        touch.reset()
         super.onDetachedFromWindow()
     }
 
@@ -109,6 +158,8 @@ class PadView(ctx: Context) : View(ctx), PadSink {
 
     /** Neutral state to the game. */
     fun reset() {
+        fingers = 0
+        touch.reset()
         engine.reset()
         invalidate()
     }
@@ -116,7 +167,48 @@ class PadView(ctx: Context) : View(ctx), PadSink {
     // ---------------------------------------------------------------- touches
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (!controlsEnabled) return false
         val i = ev.actionIndex
+        val action = ev.actionMasked
+        fingers = when (action) {
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> 0
+            MotionEvent.ACTION_POINTER_UP -> ev.pointerCount - 1
+            else -> ev.pointerCount
+        }
+        if (action == MotionEvent.ACTION_DOWN && switch.getValue(mode).hit(ev.x,ev.y,0f)) {
+            reset()
+            mode = Mode.values()[(mode.ordinal+1) % Mode.values().size]
+            refreshMode()
+            haptic()
+            wake()
+            return true
+        }
+        if (mode != Mode.PAD) {
+            when (action) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        touch.reset()
+                        requestUnbufferedDispatch(ev)
+                        refreshMode()
+                    }
+                    val x = ev.getX(i)
+                    val y = ev.getY(i)
+                    touch.down(ev.getPointerId(i),x,y,(x-surface.left)/surface.width.coerceAtLeast(1),
+                        (y-surface.top)/surface.height.coerceAtLeast(1))
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    touch.sync(IntArray(ev.pointerCount) { ev.getPointerId(it) })
+                    for (p in 0 until ev.pointerCount) touch.move(ev.getPointerId(p),ev.getX(p),ev.getY(p))
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                    touch.up(ev.getPointerId(i))
+                    if (action == MotionEvent.ACTION_UP) touch.reset()
+                }
+                MotionEvent.ACTION_CANCEL -> touch.reset()
+            }
+            wake()
+            return true
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // The touches of this gesture come as the screen reports them, not gathered into one event per display
@@ -142,6 +234,14 @@ class PadView(ctx: Context) : View(ctx), PadSink {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (!controlsEnabled) return
+        painter.draw(canvas,switch.getValue(mode),false,false)
+        if (mode != Mode.PAD) {
+            if (touch.stick.pressed) painter.draw(canvas,touch.stick,false,false)
+            for (b in touch.buttons) if (touch.visible(b)) painter.draw(canvas,b,false,false)
+            if (!touch.menu) painter.draw(canvas,touch.run,false,false)
+            return
+        }
         for (c in engine.controls) if (engine.shown(c)) painter.draw(canvas, c, engine.hidden, engine.expanded)
     }
 }

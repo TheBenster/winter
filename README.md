@@ -33,6 +33,18 @@ moving or turning. Lift to stop. Touches starting near the crosshair are ignored
 Tap + by the eye for the D-pad, L3, R3 and Options. Tap − to put them away. Hold LT to aim while adjusting your view, use RT
 to fire, and follow the game's Xbox prompts for interactions and menus. Tap the eye to hide or restore controls.
 
+#### Experimental native touch
+
+Tap the top-left PAD button to cycle through AUTO, PLAY, MENU and back to PAD.
+AUTO uses cursor lock for gameplay and treats a free or unknown cursor as a menu.
+Use PLAY or MENU manually if the game doesn't report the right state. Tap to wake faded controls.
+
+In PLAY, drag on the left for eight-way WASD movement and swipe on the right to look.
+Hold Aim for right click and slower camera swipes. Use/Fire holds left click, so check your
+equipped item before pressing it. Run sends Shift, Crouch C, Bag I, Wheel Space, Map M,
+Reload R and Esc Escape. These assume default Mac bindings. In MENU, tap to click or
+swipe vertically to scroll. Return to PAD for controller-only screens.
+
 ### Frame rate
 
 **60 fps outdoors in Survival** at 1280 × 720 on Ultra.
