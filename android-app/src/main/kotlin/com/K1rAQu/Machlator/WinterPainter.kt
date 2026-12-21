@@ -58,7 +58,7 @@ class WinterPainter(ctx: Context) {
     }
 
     /** [hidden]: the eye has put the other controls away. */
-    fun draw(canvas: Canvas, it: PadControl, hidden: Boolean, expanded: Boolean) = when (it.kind) {
+    fun draw(canvas: Canvas, it: PadControl, hidden: Boolean, expanded: Boolean): Unit = when (it.kind) {
         PadControl.Kind.DPAD -> drawCross(canvas, it)
         PadControl.Kind.LEFT_STICK, PadControl.Kind.RIGHT_STICK -> drawStick(canvas, it)
         PadControl.Kind.MORE -> {
@@ -68,6 +68,7 @@ class WinterPainter(ctx: Context) {
             line.strokeWidth = r * 0.14f
             canvas.drawLine(it.cx - r/2, it.cy, it.cx + r/2, it.cy, line)
             if (!expanded) canvas.drawLine(it.cx, it.cy - r/2, it.cx, it.cy + r/2, line)
+            Unit
         }
         PadControl.Kind.BUTTON -> drawButton(canvas, it)
         PadControl.Kind.EYE -> {
