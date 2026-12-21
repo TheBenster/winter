@@ -36,9 +36,9 @@ private class Recorder : PadSink {
 private const val W = 1920f
 private const val H = 1080f
 
-private class Setup(w: Float = W, h: Float = H) {
+private class Setup(w: Float = W, h: Float = H, expanded: Boolean = true) {
     val out = Recorder()
-    val pad = PadEngine(out).apply { layout(w, h) }
+    val pad = PadEngine(out, expanded).apply { layout(w, h) }
     fun b(code: Int) = pad.controls.first { it.kind == PadControl.Kind.BUTTON && it.code == code }
     fun k(kind: PadControl.Kind) = pad.controls.first { it.kind == kind }
     fun down(id: Int, c: PadControl, dx: Float = 0f, dy: Float = 0f) = pad.pointerDown(id, c.cx + dx, c.cy + dy)
@@ -161,7 +161,7 @@ private fun eyeTests() {
     s.down(1, eye); s.pad.pointerMove(1, W / 2, H / 2); s.pad.pointerUp(1)
     check("sliding off the eye is no tap", s.pad.hidden)
     s.down(1, eye); s.pad.pointerUp(1)
-    check("back again", !s.pad.hidden && s.pad.controls.all { s.pad.shown(it) })
+    check("back again", !s.pad.hidden && s.pad.controls.filterNot { it.isStick }.all { s.pad.shown(it) })
 
     s.pad.enabled = false
     s.down(1, s.b(PadButtons.A)); s.down(2, eye); s.pad.pointerUp(2)
@@ -220,7 +220,32 @@ private fun floatingTests() {
     check("disabled pad ignores open space", s.out.neutral)
 }
 
+private fun compactTests() {
+    val s = Setup(expanded = false)
+    val stick = s.k(PadControl.Kind.LEFT_STICK)
+    val more = s.k(PadControl.Kind.MORE)
+    val d = s.k(PadControl.Kind.DPAD)
+    check("compact at rest", !s.pad.shown(stick) && !s.pad.shown(d))
+    val x = stick.cx + 60f
+    val y = stick.cy
+    s.pad.pointerDown(1, x, y)
+    check("old stick area starts neutral under thumb", s.pad.shown(stick) && stick.cx == x && s.out.neutral)
+    s.pad.pointerMove(1, x + 500f, y)
+    check("base follows overreach", stick.cx > x + 300f && s.out.lx == 1f)
+    s.pad.pointerMove(1, x + 500f - stick.radius * 1.1f, y)
+    check("short reversal", s.out.lx < 0)
+    s.pad.pointerUp(1)
+    check("stick vanishes", !s.pad.shown(stick) && s.out.neutral)
+    s.down(1, more); s.pad.pointerUp(1)
+    check("expand without game input", s.pad.shown(d) && s.out.neutral)
+    s.down(2, d, d.radius)
+    check("expanded dpad works", s.out.buttons == bit(PadButtons.RIGHT))
+    s.down(1, more); s.pad.pointerUp(1)
+    check("collapse clears held direction", s.out.neutral && !s.pad.shown(d))
+}
+
 fun main() {
+    compactTests()
     floatingTests()
     layoutTests()
     buttonTests()

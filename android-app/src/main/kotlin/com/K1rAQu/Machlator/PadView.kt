@@ -142,6 +142,6 @@ class PadView(ctx: Context) : View(ctx), PadSink {
     }
 
     override fun onDraw(canvas: Canvas) {
-        for (c in engine.controls) if (engine.shown(c)) painter.draw(canvas, c, engine.hidden)
+        for (c in engine.controls) if (engine.shown(c)) painter.draw(canvas, c, engine.hidden, engine.expanded)
     }
 }

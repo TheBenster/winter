@@ -66,7 +66,7 @@ object GyroStick {
 class PadControl(val kind: Kind, val code: Int, val label: String, val ax: Float, val ay: Float, val dx: Float, val dy: Float,
                  val halfW: Float, val halfH: Float = halfW) {
     /** EYE hides the others and brings them back. */
-    enum class Kind { BUTTON, LEFT_STICK, RIGHT_STICK, DPAD, EYE }
+    enum class Kind { BUTTON, LEFT_STICK, RIGHT_STICK, DPAD, EYE, MORE }
 
     // On this screen, pixels.
     var cx = 0f
@@ -108,12 +108,15 @@ class PadControl(val kind: Kind, val code: Int, val label: String, val ax: Float
             b(PadButtons.RT, "RT", 1f, 0f, -11f, 38f, 7.2f, 4.4f),
             b(PadButtons.OPTIONS, "⧉", 0.5f, 1f, -8f, -5.5f, 4.8f, 3.2f),
             b(PadButtons.MENU, "≡", 0.5f, 1f, 8f, -5.5f, 4.8f, 3.2f),
+            PadControl(Kind.MORE, -1, "+", 0.5f, 0f, 11f, 5.5f, 4f),
             PadControl(Kind.EYE, -1, "", 0.5f, 0f, 0f, 5.5f, 3.4f),
         )
     }
 }
 
-class PadEngine(private val sink: PadSink) {
+class PadEngine(private val sink: PadSink, initiallyExpanded: Boolean = false) {
+    var expanded = initiallyExpanded
+        private set
     val controls = PadControl.layout()
     /** Pixels in a layout unit. */
     var unit = 1f
@@ -147,7 +150,13 @@ class PadEngine(private val sink: PadSink) {
         }
     }
 
-    fun shown(c: PadControl): Boolean = enabled && (!hidden || c.kind == PadControl.Kind.EYE)
+    fun shown(c: PadControl): Boolean {
+        if (!enabled || hidden) return enabled && c.kind == PadControl.Kind.EYE
+        if (c.isStick) return c.pressed
+        if (expanded) return true
+        return c.kind != PadControl.Kind.DPAD && c.code != PadButtons.L3 &&
+            c.code != PadButtons.R3 && c.code != PadButtons.OPTIONS
+    }
 
     // ---------------------------------------------------------------- touches
 
@@ -160,9 +169,9 @@ class PadEngine(private val sink: PadSink) {
         pointers += id
         fun free(c: PadControl) = shown(c) && c.pointer < 0
         // The eye first: it is what is left when the others are hidden.
-        val c = controls.firstOrNull { it.kind == PadControl.Kind.EYE && free(it) && it.hit(x, y, unit) }
+        val c = controls.firstOrNull { (it.kind == PadControl.Kind.EYE || it.kind == PadControl.Kind.MORE) && free(it) && it.hit(x, y, unit) }
             ?: controls.lastOrNull { it.kind == PadControl.Kind.BUTTON && free(it) && it.hit(x, y, unit * 1.2f) }
-            ?: controls.firstOrNull { (it.isStick || it.kind == PadControl.Kind.DPAD) && free(it) && hypot(x - it.cx, y - it.cy) <= it.radius * 1.4f }
+            ?: controls.firstOrNull { it.kind == PadControl.Kind.DPAD && free(it) && hypot(x - it.cx, y - it.cy) <= it.radius * 1.4f }
             ?: floatingStick(x, y) ?: return
         c.pointer = id
         c.pressed = true
@@ -174,7 +183,7 @@ class PadEngine(private val sink: PadSink) {
     // Empty space acts as a relative stick. Never borrow a second finger on a held button.
     private fun floatingStick(x: Float, y: Float): PadControl? {
         if (hypot(x - midpoint, y - centerY) < 8f * unit) return null
-        if (!enabled || hidden || controls.any { it.hit(x, y, unit * 1.2f) }) return null
+        if (!enabled || hidden || controls.any { shown(it) && it.hit(x, y, unit * 1.2f) }) return null
         val kind = if (x < midpoint) PadControl.Kind.LEFT_STICK else PadControl.Kind.RIGHT_STICK
         val stick = controls.firstOrNull { it.kind == kind && it.pointer < 0 } ?: return null
         stick.cx = x
@@ -185,7 +194,7 @@ class PadEngine(private val sink: PadSink) {
     fun pointerMove(id: Int, x: Float, y: Float) {
         val c = controls.firstOrNull { it.pointer == id } ?: return
         when (c.kind) {
-            PadControl.Kind.EYE -> c.pressed = c.hit(x, y, unit * 2f)  // sliding off cancels the tap
+            PadControl.Kind.MORE, PadControl.Kind.EYE -> c.pressed = c.hit(x, y, unit * 2f)  // sliding off cancels the tap
             PadControl.Kind.BUTTON -> {
                 // Sliding a finger between buttons moves the press, as a thumb rolls over real ones.
                 val over = controls.firstOrNull {
@@ -210,6 +219,10 @@ class PadEngine(private val sink: PadSink) {
         val c = controls.firstOrNull { it.pointer == id } ?: return
         val tapped = c.pressed && !cancelled
         release(c)
+        if (c.kind == PadControl.Kind.MORE && tapped) {
+            expanded = !expanded
+            for (o in controls) if (!shown(o)) release(o)
+        }
         if (c.kind == PadControl.Kind.EYE && tapped) {
             hidden = !hidden
             if (hidden) for (o in controls) release(o)
@@ -250,6 +263,9 @@ class PadEngine(private val sink: PadSink) {
         } else if (len > 1f) {
             vx /= len
             vy /= len
+            // Carry the centre along at full tilt so reversing never requires retracing a long drag.
+            c.cx = x - vx * r
+            c.cy = y + vy * r
         }
         c.nx = vx
         c.ny = vy
@@ -296,7 +312,7 @@ class PadEngine(private val sink: PadSink) {
             }
             PadControl.Kind.LEFT_STICK -> { lx = c.nx; ly = c.ny }
             PadControl.Kind.RIGHT_STICK -> { rx += c.nx; ry += c.ny }
-            PadControl.Kind.EYE -> {}
+            PadControl.Kind.MORE, PadControl.Kind.EYE -> {}
         }
         val len = hypot(rx, ry)
         if (len > 1f) { rx /= len; ry /= len }

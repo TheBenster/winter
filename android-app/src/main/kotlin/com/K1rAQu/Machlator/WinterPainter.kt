@@ -58,9 +58,17 @@ class WinterPainter(ctx: Context) {
     }
 
     /** [hidden]: the eye has put the other controls away. */
-    fun draw(canvas: Canvas, it: PadControl, hidden: Boolean) = when (it.kind) {
+    fun draw(canvas: Canvas, it: PadControl, hidden: Boolean, expanded: Boolean) = when (it.kind) {
         PadControl.Kind.DPAD -> drawCross(canvas, it)
         PadControl.Kind.LEFT_STICK, PadControl.Kind.RIGHT_STICK -> drawStick(canvas, it)
+        PadControl.Kind.MORE -> {
+            val r = it.radius
+            paint(canvas, dab, it.cx, it.cy, r, r, if (it.pressed) ORANGE else NIGHT, BODY)
+            line.color = PALE
+            line.strokeWidth = r * 0.14f
+            canvas.drawLine(it.cx - r/2, it.cy, it.cx + r/2, it.cy, line)
+            if (!expanded) canvas.drawLine(it.cx, it.cy - r/2, it.cx, it.cy + r/2, line)
+        }
         PadControl.Kind.BUTTON -> drawButton(canvas, it)
         PadControl.Kind.EYE -> {
             val r = it.radius

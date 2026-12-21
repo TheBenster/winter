@@ -29,7 +29,8 @@ New installs show the on-screen controller when no physical gamepad is connected
 saved setting. If the buttons are missing, enable **On-screen buttons** in the launcher and disconnect any controller.
 
 Touch open space on the left to move or on the right to look. Drag away from where you touched and hold to keep
-moving or turning. Lift to stop. Touches starting near the crosshair are ignored. The fixed sticks still work. Hold LT to aim while adjusting your view, use RT
+moving or turning. Lift to stop. Touches starting near the crosshair are ignored. Both sticks appear under your thumbs and follow long drags.
+Tap + by the eye for the D-pad, L3, R3 and Options. Tap − to put them away. Hold LT to aim while adjusting your view, use RT
 to fire, and follow the game's Xbox prompts for interactions and menus. Tap the eye to hide or restore controls.
 
 ### Frame rate
