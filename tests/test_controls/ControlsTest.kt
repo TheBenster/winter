@@ -198,7 +198,30 @@ private fun gyroTests() {
     check("a higher sensitivity turns more", GyroStick.of(0.8f, 0f, 150, false, false).first > a.first)
 }
 
+private fun floatingTests() {
+    val s = Setup()
+    val right = s.k(PadControl.Kind.RIGHT_STICK)
+    val home = right.cx to right.cy
+    s.pad.pointerDown(1, 700f, 400f)
+    s.pad.pointerDown(2, 1250f, 400f)
+    check("floating sticks start neutral", s.out.neutral)
+    s.pad.pointerMove(1, 700f, 150f)
+    s.pad.pointerMove(2, 1500f, 400f)
+    s.down(3, s.b(PadButtons.LT))
+    check("walk, look and aim together", s.out.ly == 1f && s.out.rx == 1f && s.out.lt == 1f)
+    s.pad.syncPointers(intArrayOf(1))
+    eq("lost look finger restores stick", right.cx to right.cy, home)
+    check("movement continues alone", s.out.ly == 1f && s.out.rx == 0f && s.out.lt == 0f)
+    s.pad.reset()
+    check("reset stops walking", s.out.neutral)
+    s.pad.enabled = false
+    s.pad.pointerDown(4, 1250f, 400f)
+    s.pad.pointerMove(4, 1500f, 400f)
+    check("disabled pad ignores open space", s.out.neutral)
+}
+
 fun main() {
+    floatingTests()
     layoutTests()
     buttonTests()
     stickTests()

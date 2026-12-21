@@ -13,7 +13,7 @@ class LiveSettings {
     /** Adreno GPU Turbo: TURBO_OFF, TURBO_MAX_CLOCK (KGSL power constraint), TURBO_KEEP_AWAKE (KGSL PWRCTRL). */
     var gpuTurbo = TURBO_OFF
     /** The touch controller. */
-    var padEnabled = false
+    var padEnabled = true
     /** Turning the console moves the aim while the left trigger is held. */
     var gyro = false
     /** Percent. */

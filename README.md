@@ -23,6 +23,15 @@ the part of macOS it needs, and translates Metal to Vulkan.
 | --- | --- |
 | ![The game](screenshots/game.jpg) | ![Graphics](screenshots/graphics-en.jpg) |
 
+### Touch controls
+
+New installs show the on-screen controller when no physical gamepad is connected. Existing installs keep their
+saved setting. If the buttons are missing, enable **On-screen buttons** in the launcher and disconnect any controller.
+
+Touch open space on the left to move or on the right to look. Drag away from where you touched and hold to keep
+moving or turning. Lift to stop. Touches starting near the crosshair are ignored. The fixed sticks still work. Hold LT to aim while adjusting your view, use RT
+to fire, and follow the game's Xbox prompts for interactions and menus. Tap the eye to hide or restore controls.
+
 ### Frame rate
 
 **60 fps outdoors in Survival** at 1280 × 720 on Ultra.

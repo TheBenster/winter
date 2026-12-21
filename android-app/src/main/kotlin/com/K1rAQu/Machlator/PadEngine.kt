@@ -71,6 +71,8 @@ class PadControl(val kind: Kind, val code: Int, val label: String, val ax: Float
     // On this screen, pixels.
     var cx = 0f
     var cy = 0f
+    var homeX = 0f
+    var homeY = 0f
     var hw = 0f
     var hh = 0f
     /** The finger on it, -1 = none. */
@@ -127,7 +129,12 @@ class PadEngine(private val sink: PadSink) {
     var gyroInvertX = false
     var gyroInvertY = false
 
+    private var midpoint = 0f
+    private var centerY = 0f
+
     fun layout(w: Float, h: Float) {
+        midpoint = w / 2f
+        centerY = h / 2f
         unit = (min(w, h) / 100f).coerceAtLeast(0.01f)
         for (c in controls) {
             c.hw = c.halfW * unit
@@ -135,6 +142,8 @@ class PadEngine(private val sink: PadSink) {
             // A control that would hang off a narrow screen is pulled back inside.
             c.cx = (c.ax * w + c.dx * unit).coerceIn(min(c.hw, w / 2f), w - min(c.hw, w / 2f))
             c.cy = (c.ay * h + c.dy * unit).coerceIn(min(c.hh, h / 2f), h - min(c.hh, h / 2f))
+            c.homeX = c.cx
+            c.homeY = c.cy
         }
     }
 
@@ -154,12 +163,23 @@ class PadEngine(private val sink: PadSink) {
         val c = controls.firstOrNull { it.kind == PadControl.Kind.EYE && free(it) && it.hit(x, y, unit) }
             ?: controls.lastOrNull { it.kind == PadControl.Kind.BUTTON && free(it) && it.hit(x, y, unit * 1.2f) }
             ?: controls.firstOrNull { (it.isStick || it.kind == PadControl.Kind.DPAD) && free(it) && hypot(x - it.cx, y - it.cy) <= it.radius * 1.4f }
-            ?: return
+            ?: floatingStick(x, y) ?: return
         c.pointer = id
         c.pressed = true
         sink.haptic()
         if (c.isStick || c.kind == PadControl.Kind.DPAD) push(c, x, y)
         send()
+    }
+
+    // Empty space acts as a relative stick. Never borrow a second finger on a held button.
+    private fun floatingStick(x: Float, y: Float): PadControl? {
+        if (hypot(x - midpoint, y - centerY) < 8f * unit) return null
+        if (!enabled || hidden || controls.any { it.hit(x, y, unit * 1.2f) }) return null
+        val kind = if (x < midpoint) PadControl.Kind.LEFT_STICK else PadControl.Kind.RIGHT_STICK
+        val stick = controls.firstOrNull { it.kind == kind && it.pointer < 0 } ?: return null
+        stick.cx = x
+        stick.cy = y
+        return stick
     }
 
     fun pointerMove(id: Int, x: Float, y: Float) {
@@ -209,6 +229,8 @@ class PadEngine(private val sink: PadSink) {
     }
 
     private fun release(c: PadControl) {
+        c.cx = c.homeX
+        c.cy = c.homeY
         c.pointer = -1
         c.pressed = false
         c.nx = 0f

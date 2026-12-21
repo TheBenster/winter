@@ -25,7 +25,7 @@ ru: {
   drv: 'Драйвер', sysinfo: 'из прошивки консоли', addDrv: 'Добавить драйвер из файла', fall: 'Если не загрузится, включится системный.', del: 'Удалить', del_q: 'Удалить драйвер?',
   sh: 'Шейдеры', sh_ok: 'готовы', sh_of: (n) => `из ${n} готовы`, sh_now: 'Игра запустится сразу.', sh_before: 'Соберутся сами при запуске игры.', sh_none: 'Появятся после первой игры.', clear: 'Очистить',
   saves: 'Сохранения', sv: ['Выживание и Wintermute', 'Одним архивом.'], exp: 'Выгрузить', imp: 'Загрузить', ctl: 'Управление',
-  tg: { pad: ['Кнопки на экране', 'Для игры без геймпада.'], gyro: ['Гироскоп', 'Работает при прицеливании.'], buzz: ['Вибрация', 'Из игры на консоль.'] },
+  tg: { pad: ['Кнопки на экране', 'Ведите пальцем по свободной области слева для движения, справа для обзора.'], gyro: ['Гироскоп', 'Работает при прицеливании.'], buzz: ['Вибрация', 'Из игры на консоль.'] },
   broke: 'Если что-то сломалось', log: ['Журнал последнего запуска', 'Файл для поиска ошибок.'], share: 'Поделиться', about: 'Лаунчер для The Long Dark.', lic: 'Лицензии', cabin: 'Рисунок: избушка в снежной долине',
 },
 en: {
@@ -53,6 +53,6 @@ en: {
   drv: 'Driver', sysinfo: 'from the console firmware', addDrv: 'Add a driver from a file', fall: 'If it fails to load, the system one is used.', del: 'Delete', del_q: 'Delete the driver?',
   sh: 'Shaders', sh_ok: 'ready', sh_of: (n) => `of ${n} ready`, sh_now: 'The game starts at once.', sh_before: 'Built when the game starts.', sh_none: 'They appear after the first play.', clear: 'Clear',
   saves: 'Saves', sv: ['Survival and Wintermute', 'One archive.'], exp: 'Export', imp: 'Import', ctl: 'Controls',
-  tg: { pad: ['On-screen buttons', 'For play without a gamepad.'], gyro: ['Gyroscope', 'Works while you aim.'], buzz: ['Vibration', 'From the game to the console.'] },
+  tg: { pad: ['On-screen buttons', 'Drag in open space on the left to move or the right to look.'], gyro: ['Gyroscope', 'Works while you aim.'], buzz: ['Vibration', 'From the game to the console.'] },
   broke: 'If something breaks', log: ['Log of the last start', 'A file for finding errors.'], share: 'Share', about: 'A launcher for The Long Dark.', lic: 'Licences', cabin: 'Painting: a cabin in a snowy valley',
 } };
