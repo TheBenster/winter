@@ -239,7 +239,7 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
         if (mode != Mode.PAD) {
             if (touch.stick.pressed) painter.draw(canvas,touch.stick,false,false)
             for (b in touch.buttons) if (touch.visible(b)) painter.draw(canvas,b,false,false)
-            if (!touch.menu) painter.draw(canvas,touch.run,false,false)
+            if (touch.showRun) painter.draw(canvas,touch.run,false,false)
             return
         }
         for (c in engine.controls) if (engine.shown(c)) painter.draw(canvas, c, engine.hidden, engine.expanded)

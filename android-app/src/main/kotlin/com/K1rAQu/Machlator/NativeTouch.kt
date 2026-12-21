@@ -25,7 +25,19 @@ class NativeTouch(private val out: TouchOutput) {
         key(46,"Map",-11f,-61f), key(LEFT,"Use/Fire",-13f,-24f),
         key(RIGHT,"Aim",-30f,-80f), key(8,"Crouch",-13f,-11f),
         key(49,"Wheel",-30f,-12f), key(15,"Reload",-13f,-38f))
-    val run = key(SHIFT,"Run",0f,-65f)
+    // A guide for the existing movement finger, never a second touch target.
+    val run = key(SHIFT,"Run",0f,0f)
+    var showRun = false
+        private set
+
+    private fun updateRun(x: Float, y: Float) {
+        val r = stick.radius
+        val distance = hypot(x-run.cx, y-run.cy) / r
+        showRun = distance <= .85f
+        // A wider release boundary prevents flicker near the edge.
+        run.pressed = distance <= (if (run.pressed) .53f else .40f)
+        set(SHIFT,run.pressed)
+    }
     val aim get() = buttons.any { it.code == RIGHT && it.pressed }
     var menu = true
         private set
@@ -46,7 +58,7 @@ class NativeTouch(private val out: TouchOutput) {
         width = w
         u = minOf(w,h) / 100f
         for (b in buttons + run) {
-            b.cx = if (b === run || b.code == RIGHT) 14*u else w + b.dx*u
+            b.cx = if (b.code == RIGHT) 14*u else w + b.dx*u
             b.cy = h + b.dy*u
             b.hw = b.halfW*u
             b.hh = b.halfH*u
@@ -64,7 +76,7 @@ class NativeTouch(private val out: TouchOutput) {
     }
 
     fun down(id: Int, x: Float, y: Float, nx: Float, ny: Float) {
-        val b = (buttons + run).firstOrNull { visible(it) && it.hit(x,y,u) }
+        val b = buttons.firstOrNull { visible(it) && it.hit(x,y,u) }
         if (b != null) {
             if (!b.pressed) {
                 b.pointer = id
@@ -77,6 +89,8 @@ class NativeTouch(private val out: TouchOutput) {
             stick.pressed = true
             stick.cx = x
             stick.cy = y
+            run.cx = x
+            run.cy = y - 1.9f * stick.radius
         } else if (look == -1) {
             if (menu) {
                 if (nx !in 0f..1f || ny !in 0f..1f) return
@@ -98,8 +112,7 @@ class NativeTouch(private val out: TouchOutput) {
             val scale = maxOf(r,hypot(dx,dy))
             stick.nx = dx/scale
             stick.ny = dy/scale
-            stick.cx = x-stick.nx*r
-            stick.cy = y+stick.ny*r
+            updateRun(x,y)
             set(13,stick.ny > .32f) // W
             set(1,stick.ny < -.32f) // S
             set(0,stick.nx < -.32f) // A
@@ -128,13 +141,16 @@ class NativeTouch(private val out: TouchOutput) {
             look = -1
         }
         if (id == stick.pointer) {
+            showRun = false
+            run.pressed = false
+            set(SHIFT,false)
             stick.pointer = -1
             stick.pressed = false
             stick.nx = 0f
             stick.ny = 0f
             for (code in intArrayOf(13,1,0,2)) set(code,false)
         }
-        for (b in buttons + run) if (b.pointer == id) {
+        for (b in buttons) if (b.pointer == id) {
             b.pointer = -1
             b.pressed = false
             set(b.code,false)
@@ -142,7 +158,7 @@ class NativeTouch(private val out: TouchOutput) {
     }
 
     fun sync(ids: IntArray) {
-        for (id in listOf(look,stick.pointer) + (buttons + run).map { it.pointer })
+        for (id in listOf(look,stick.pointer) + buttons.map { it.pointer })
             if (id >= 0 && id !in ids) up(id,true)
     }
     fun reset() = sync(intArrayOf())

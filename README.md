@@ -29,7 +29,7 @@ New installs show the on-screen controller when no physical gamepad is connected
 saved setting. If the buttons are missing, enable **On-screen buttons** in the launcher and disconnect any controller.
 
 Touch open space on the left to move or on the right to look. Drag away from where you touched and hold to keep
-moving or turning. Lift to stop. Touches starting near the crosshair are ignored. Both sticks appear under your thumbs and follow long drags.
+moving or turning. Lift to stop. Touches starting near the crosshair are ignored. The walk stick stays centered where you first touch until you lift. Only the camera stick follows long drags.
 Tap + by the eye for the D-pad, L3, R3 and Options. Tap − to put them away. Hold LT to aim while adjusting your view, use RT
 to fire, and follow the game's Xbox prompts for interactions and menus. Tap the eye to hide or restore controls.
 
@@ -40,6 +40,8 @@ AUTO uses cursor lock for gameplay and treats a free or unknown cursor as a menu
 Use PLAY or MENU manually if the game doesn't report the right state. Tap to wake faded controls.
 
 In PLAY, drag on the left for eight-way WASD movement and swipe on the right to look.
+The movement circle stays where you touched down. Slide straight up beyond its rim to reveal Run.
+Keep your thumb on Run to hold Shift. Slide back to the rim to walk or lift to stop.
 Hold Aim for right click and slower camera swipes. Use/Fire holds left click, so check your
 equipped item before pressing it. Run sends Shift, Crouch C, Bag I, Wheel Space, Map M,
 Reload R and Esc Escape. These assume default Mac bindings. In MENU, tap to click or

@@ -263,9 +263,11 @@ class PadEngine(private val sink: PadSink, initiallyExpanded: Boolean = false) {
         } else if (len > 1f) {
             vx /= len
             vy /= len
-            // Carry the centre along at full tilt so reversing never requires retracing a long drag.
-            c.cx = x - vx * r
-            c.cy = y + vy * r
+            // Only the camera follows overreach. Walking stays relative to touchdown.
+            if (c.kind == PadControl.Kind.RIGHT_STICK) {
+                c.cx = x - vx * r
+                c.cy = y + vy * r
+            }
         }
         c.nx = vx
         c.ny = vy
