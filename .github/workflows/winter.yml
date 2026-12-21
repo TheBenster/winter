@@ -1,0 +1,23 @@
+name: Winter APK
+on:
+  push:
+    branches: [touch-controls]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/build_apk.py --accept-licenses
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Winter-touch
+          path: work/Winter.apk
+          if-no-files-found: error
