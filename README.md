@@ -47,6 +47,19 @@ equipped item before pressing it. Run sends Shift, Crouch C, Bag I, Wheel Space,
 Reload R and Esc Escape. These assume default Mac bindings. In MENU, tap to click or
 swipe vertically to scroll. Return to PAD for controller-only screens.
 
+### Experimental manual save
+
+Back up your existing saves under More → Export before testing. Open the in-game pause
+menu with Esc or controller Start. If Winter recognizes an active gameplay scene and
+an enabled pause panel, a Save Game overlay appears at bottom right. It resumes play
+and requests the game's normal save, which can overwrite your current checkpoint.
+Wait for the game's confirmation before quitting. A request alone does not confirm a write.
+If unavailable, use normal autosaves. More → Share log contains WinterSave diagnostics.
+
+The method names and pause sequence come from the public
+[Save Anytime mod](https://github.com/GlobalGamer2015/tld-save-anytime) for 2.55.
+The Mac 2.61 implementation is experimental. No mod loader is required.
+
 ### Battery Saver
 
 Enable **More → Power → Battery Saver** before launching. It caps the game at 30 FPS

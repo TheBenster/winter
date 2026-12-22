@@ -94,6 +94,9 @@ void push_text(const std::string& utf8);
 // kCursorFree (menus: the cursor follows the mouse) or kCursorLocked (gameplay: the mouse turns the camera).
 enum CursorMode : int { kCursorUnknown = 0, kCursorFree = 1, kCursorLocked = 2 };
 int cursor_mode();
+// Android polls after the first frame. 1 ready, 3 unsupported, 4 rejected, 5 invoked.
+int pause_save_status(bool active);
+bool request_pause_save();
 
 // The rumble motors for CoreHaptics (core_haptics.cpp): run the left and the right handle's motor at `left` / `right`
 // 0..255 for `duration_ms`, replacing what runs; both 0 = stop. The Android side picks the actuator: the motors of the

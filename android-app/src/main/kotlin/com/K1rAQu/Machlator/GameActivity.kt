@@ -152,6 +152,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var loading: WinterLoading
     private lateinit var hud: GameHud
     private lateinit var meters: GameMeters
+    private lateinit var saveButton: android.widget.Button
+    private var saveUnsupported = false
     private lateinit var pad: PadView
     private lateinit var gyroAim: GyroAim
     private lateinit var power: PowerPolicy
@@ -201,6 +203,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
         pad = PadView(this, surfaceView)
         root.addView(pad, whole())
+        saveButton = android.widget.Button(this).apply {
+            text = tr("Save Game", "Сохранить игру")
+            visibility = View.GONE
+            setTextColor(Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(35,51,64))
+            setOnClickListener {
+                visibility = View.GONE
+                if (resumed && !quitStarted && !gameReturned && !MachlatorJni.nativeRequestPauseSave())
+                    hud.say(tr("Save unavailable", "Сохранение недоступно"))
+            }
+        }
+        root.addView(saveButton, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.END).apply {
+            bottomMargin = (12 * resources.displayMetrics.density).toInt()
+            marginEnd = bottomMargin
+        })
 
         // What the runtime is busy with until the first frame, over the controls: its own keys take touches. Nothing on
         // it moves until this screen is up (settleScreen).
@@ -393,6 +412,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             MachlatorJni.nativeGetPerfStats(perfStats)
             if (hud.mode != LiveSettings.HUD_OFF) hud.setFps(perfStats[0])
             updateLoading(perfStats[1])
+            if (!saveUnsupported && perfStats[1] > 0 && !quitStarted) {
+                val status = MachlatorJni.nativePauseSaveStatus(resumed && hasWindowFocus())
+                saveButton.visibility = if (status == 1 && resumed) View.VISIBLE else View.GONE
+                when (status) {
+                    3 -> {
+                        saveUnsupported = true
+                        hud.say(tr("Manual save unavailable. See WinterSave in the log.",
+                            "Сохранение недоступно. См. WinterSave в журнале."))
+                    }
+                    4 -> hud.say(tr("Save could not be confirmed", "Не удалось подтвердить сохранение"))
+                    5 -> hud.say(tr("Save requested. Check the game message.",
+                        "Запрос отправлен. Проверьте сообщение игры."))
+                }
+            }
             tellStubs(perfStats[5])
             updatePreferredDisplayMode()
             checkDisplayRate()
@@ -572,6 +605,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // Fingers lifted while backgrounded never deliver ACTION_UP: release everything in the game.
         pad.reset()
         if (launched) controller.reset()
+        saveButton.visibility = View.GONE
         resumed = false
         applyGameFocus()
         applyGyro()

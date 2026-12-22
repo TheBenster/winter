@@ -688,3 +688,13 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeTouchMotion(JNIEnv*, jclass, jint k
         case 2: push_mouse_scroll(x, y); break;
     }
 }
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativePauseSaveStatus(JNIEnv*, jclass, jboolean active) {
+    return machlator::frameworks::pause_save_status(active);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeRequestPauseSave(JNIEnv*, jclass) {
+    return machlator::frameworks::request_pause_save();
+}

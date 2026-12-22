@@ -1,4 +1,5 @@
 #include "frameworks_core.hpp"
+#include "pause_save.hpp"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -224,6 +225,7 @@ void tick_run_loop_timers() {
     pump_virtual_gamepad();
     pump_virtual_mouse();
     pump_virtual_keyboard();
+    pause_save::tick();
     deliver_pending_window_events();
     // The run loop holds each scheduled timer (the +1 of nstimer_scheduled) and the timer its target and userInfo, as
     // Foundation's do; an invalidated or fired one-shot timer leaves g_timers here and those references go. Until
@@ -3017,7 +3019,22 @@ bool cf_number_value(const void* obj, CfNumberValue* out) {
     return false;
 }
 
+int pause_save_status(bool active) {
+    using namespace pause_save;
+    focus(active);
+    int s = state;
+    if (s == Failed || s == Dispatched) state.compare_exchange_strong(s,Idle);
+    return s;
+}
+
+bool request_pause_save() {
+    if (!pause_save::request()) return false;
+    wake_main_run_loop();
+    return true;
+}
+
 void set_app_focused(bool focused) {
+    if (!focused) pause_save::focus(false);
     g_focus_change_pending.store(focused ? 1 : -1, std::memory_order_release);
     wake_main_run_loop();
 }
@@ -3031,6 +3048,7 @@ void request_display_resize(uint32_t width, uint32_t height) {
 void set_virtual_gamepad_state(const VirtualGamepadState& st) {
     {
         std::lock_guard lock(g_gp_mtx);
+        if ((st.buttons & ~g_gp_pending.buttons) & (1u << kVgpMenu)) pause_save::probe();
         g_gp_pending = st;
         g_gp_tap_buttons |= st.buttons;
         g_gp_tap_lt = std::max(g_gp_tap_lt, st.lt);
@@ -3123,6 +3141,7 @@ void push_mouse_scroll(float dx, float dy) {
 }
 
 void push_key(uint16_t key, bool down) {
+    if (key == 53 && down) pause_save::probe();
     gc_keyboard_feed(key, down);
     {
         std::lock_guard lock(g_input_mtx);
@@ -3250,6 +3269,7 @@ const std::string& app_bundle_id() { return g_bundle_id; }
 void set_run_loop_max_ms(uint64_t max_ms) { g_run_loop_max_ms.store(max_ms, std::memory_order_relaxed); }
 void request_app_quit() {
     g_quit_state.store(1, std::memory_order_release);
+    pause_save::focus(false);
     g_quit_requested.store(true, std::memory_order_release);
     wake_main_run_loop();
 }
@@ -3289,6 +3309,8 @@ objc::ObjcObject* make_char_set(objc::ObjcClass* cls, bool alnum, const char* ex
 #include "frameworks_net.inl"
 
 void register_framework_shims(loader::SymbolResolver& resolver) {
+    pause_save::mainThread = pthread_self();
+    pause_save::symbols = &resolver;
     objc::ObjcClass* nsobj = objc::lookup_class("NSObject");
 
     // Register core ObjC classes
