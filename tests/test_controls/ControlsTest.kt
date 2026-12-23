@@ -274,6 +274,7 @@ fun main() {
 }
 private fun nativeTests() {
     val held = mutableSetOf<Int>()
+    var free = false
     var clicks = 0
     var scroll = 0f
     var look = 0f
@@ -285,6 +286,7 @@ private fun nativeTests() {
         }
         override fun relative(x: Float,y: Float) { look += x }
         override fun absolute(x: Float,y: Float) { cursor = x }
+        override fun cursorFree() = free
         override fun scroll(y: Float) { scroll += y }
     })
     t.layout(W,H)
@@ -302,6 +304,30 @@ private fun nativeTests() {
     t.switchMenu(false)
     t.up(1)
     check("cursor lock cancels tap", clicks == 1)
+    val x = t.wheel.cx + 30f
+    val y = t.wheel.cy
+    fun startWheel() = t.down(5,x,y,.8f,.9f,W/H)
+    startWheel()
+    t.move(5,x+80f,y)
+    t.up(5)
+    check("locked camera never fires", clicks == 1 && held.isEmpty())
+    startWheel()
+    free = true
+    t.move(5,x+80f,y)
+    check("radial offset uses game aspect", abs(cursor-(.5f+.24f*H/W)) < .001f && look == 0f)
+    t.up(5)
+    check("one selection with space held", clicks == 2 && held == setOf(49))
+    t.releaseWheel()
+    check("wheel closes", held.isEmpty())
+    startWheel()
+    t.move(5,x+80f,y)
+    t.move(5,x,y)
+    t.up(5)
+    check("center cancels", clicks == 2 && cursor == .5f && held.isEmpty())
+    startWheel()
+    t.move(5,x-80f,y)
+    t.reset()
+    check("focus loss cancels wheel", clicks == 2 && held.isEmpty())
     t.down(1,300f,500f,.2f,.5f)
     t.move(1,300f,50f)
     t.move(1,300f,350f)

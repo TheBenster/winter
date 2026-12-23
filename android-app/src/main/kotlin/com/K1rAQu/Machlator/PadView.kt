@@ -28,17 +28,31 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
         override fun button(code: Int, down: Boolean) = MachlatorJni.nativeTouchButton(code, down)
         override fun relative(x: Float, y: Float) = MachlatorJni.nativeTouchMotion(0, x, y)
         override fun absolute(x: Float, y: Float) = MachlatorJni.nativeTouchMotion(1, x, y)
+        override fun cursorFree() = MachlatorJni.nativeCursorMode() == 1
         override fun scroll(y: Float) = MachlatorJni.nativeTouchMotion(2, 0f, y)
     })
     private val switch = Mode.values().associateWith {
         PadControl(PadControl.Kind.BUTTON, -20, it.name, 0f,0f,0f,0f,9f,4f)
     }
     private var fingers = 0
+    private val closeWheel = Runnable { touch.releaseWheel(); wake() }
+    private val trackWheel = object : Runnable {
+        override fun run() {
+            if (!touch.wheelActive || touch.wheel.pointer < 0) return
+            touch.pointWheel()
+            postDelayed(this, 50L)
+        }
+    }
+    private fun cancelNative() {
+        removeCallbacks(trackWheel)
+        removeCallbacks(closeWheel)
+        touch.reset()
+    }
     private val monitor = object : Runnable {
         override fun run() {
             if (mode != Mode.AUTO || !controlsEnabled || !isAttachedToWindow || !hasWindowFocus()) return
             val menu = MachlatorJni.nativeCursorMode() != 2
-            if (menu != touch.menu) {
+            if (!touch.wheelActive && menu != touch.menu) {
                 touch.switchMenu(menu)
                 wake()
             }
@@ -76,7 +90,7 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
     /** The console turned (GyroAim). */
     fun gyro(yawRight: Float, pitchUp: Float) {
         if (mode == Mode.PAD) engine.gyro(yawRight, pitchUp)
-        else if (controlsEnabled && touch.aim) {
+        else if (controlsEnabled && !touch.wheelActive && touch.aim) {
             val (x,y) = GyroStick.of(yawRight,pitchUp,engine.gyroSens,engine.gyroInvertX,engine.gyroInvertY)
             if (x != 0f || y != 0f) MachlatorJni.nativeTouchMotion(0, x*3f, -y*3f)
         }
@@ -146,7 +160,7 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
     override fun onDetachedFromWindow() {
         removeCallbacks(fadeOut)
         removeCallbacks(monitor)
-        touch.reset()
+        cancelNative()
         super.onDetachedFromWindow()
     }
 
@@ -162,7 +176,7 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
     /** Neutral state to the game. */
     fun reset() {
         fingers = 0
-        touch.reset()
+        cancelNative()
         engine.reset()
         invalidate()
     }
@@ -190,24 +204,37 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
             when (action) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     if (action == MotionEvent.ACTION_DOWN) {
-                        touch.reset()
+                        cancelNative()
                         requestUnbufferedDispatch(ev)
                         refreshMode()
                     }
                     val x = ev.getX(i)
                     val y = ev.getY(i)
+                    removeCallbacks(closeWheel)
                     touch.down(ev.getPointerId(i),x,y,(x-surface.left)/surface.width.coerceAtLeast(1),
-                        (y-surface.top)/surface.height.coerceAtLeast(1))
+                        (y-surface.top)/surface.height.coerceAtLeast(1),
+                        surface.width.toFloat()/surface.height.coerceAtLeast(1))
+                    if (ev.getPointerId(i) == touch.wheel.pointer) {
+                        removeCallbacks(trackWheel)
+                        postDelayed(trackWheel, 50L)
+                    }
                 }
                 MotionEvent.ACTION_MOVE -> {
                     touch.sync(IntArray(ev.pointerCount) { ev.getPointerId(it) })
                     for (p in 0 until ev.pointerCount) touch.move(ev.getPointerId(p),ev.getX(p),ev.getY(p))
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                    touch.up(ev.getPointerId(i))
-                    if (action == MotionEvent.ACTION_UP) touch.reset()
+                    val id = ev.getPointerId(i)
+                    val wheelUp = id == touch.wheel.pointer
+                    if (wheelUp) {
+                        removeCallbacks(trackWheel)
+                        touch.move(id,ev.getX(i),ev.getY(i))
+                    }
+                    touch.up(id)
+                    if (wheelUp && touch.wheelActive) postDelayed(closeWheel, 100L)
+                    if (action == MotionEvent.ACTION_UP) touch.sync(intArrayOf())
                 }
-                MotionEvent.ACTION_CANCEL -> touch.reset()
+                MotionEvent.ACTION_CANCEL -> cancelNative()
             }
             wake()
             return true

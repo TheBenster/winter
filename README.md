@@ -42,6 +42,9 @@ Use PLAY or MENU manually if the game doesn't report the right state. Tap to wak
 In PLAY, drag on the left for eight-way WASD movement and swipe on the right to look.
 The movement circle stays where you touched down. Slide straight up beyond its rim to reveal Run.
 Keep your thumb on Run to hold Shift. Slide back to the rim to walk or lift to stop.
+Hold Wheel and slide the same thumb toward a slice. Lift to select, or slide back to the starting
+point to cancel. Selection requires a free game cursor. A second look thumb switches to manual
+selection for that hold. The wheel stays drawn in the center of the game.
 Hold Aim for right click and slower camera swipes. Use/Fire holds left click, so check your
 equipped item before pressing it. Run sends Shift, Crouch C, Bag I, Wheel Space, Map M,
 Reload R and Esc Escape. These assume default Mac bindings. In MENU, tap to click or

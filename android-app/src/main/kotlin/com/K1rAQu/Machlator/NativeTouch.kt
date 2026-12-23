@@ -8,6 +8,7 @@ interface TouchOutput {
     fun button(code: Int, down: Boolean)
     fun relative(x: Float, y: Float)
     fun absolute(x: Float, y: Float)
+    fun cursorFree(): Boolean
     fun scroll(y: Float)
 }
 
@@ -25,6 +26,34 @@ class NativeTouch(private val out: TouchOutput) {
         key(46,"Map",-11f,-61f), key(LEFT,"Use/Fire",-13f,-24f),
         key(RIGHT,"Aim",-30f,-80f), key(8,"Crouch",-13f,-11f),
         key(49,"Wheel",-30f,-12f), key(15,"Reload",-13f,-38f))
+    val wheel = buttons.first { it.code == 49 }
+    val wheelActive get() = wheel.pressed
+    private var wheelX = 0f
+    private var wheelY = 0f
+    private var dxWheel = 0f
+    private var dyWheel = 0f
+    private var aspect = 1f
+    private var pointed = false
+    private var manual = false
+    private var closing = false
+
+    // The thumb starts on Wheel. Unity draws its radial at the centre of the game surface.
+    fun pointWheel() {
+        if (!wheelActive || closing || manual || !out.cursorFree()) return
+        val length = hypot(dxWheel,dyWheel)
+        pointed = length >= 3.5f*u
+        val radius = if (pointed) .24f / length else 0f
+        out.absolute(.5f + dxWheel*radius/aspect, .5f + dyWheel*radius)
+    }
+
+    fun releaseWheel() {
+        if (!wheelActive) return
+        wheel.pointer = -1
+        wheel.pressed = false
+        closing = false
+        set(wheel.code,false)
+    }
+
     // A guide for the existing movement finger, never a second touch target.
     val run = key(SHIFT,"Run",0f,0f)
     var showRun = false
@@ -75,10 +104,23 @@ class NativeTouch(private val out: TouchOutput) {
         }
     }
 
-    fun down(id: Int, x: Float, y: Float, nx: Float, ny: Float) {
+    fun down(id: Int, x: Float, y: Float, nx: Float, ny: Float, surfaceAspect: Float = 1f) {
+        if (closing) releaseWheel()
         val b = buttons.firstOrNull { visible(it) && it.hit(x,y,u) }
         if (b != null) {
             if (!b.pressed) {
+                if (b === wheel) {
+                    if (LEFT in held) return
+                    wheelX = x
+                    wheelY = y
+                    dxWheel = 0f
+                    dyWheel = 0f
+                    aspect = surfaceAspect.coerceAtLeast(.5f)
+                    pointed = false
+                    manual = false
+                } else if (wheelActive && b.code == LEFT) {
+                    manual = true
+                }
                 b.pointer = id
                 b.pressed = true
                 set(b.code,true)
@@ -92,6 +134,7 @@ class NativeTouch(private val out: TouchOutput) {
             run.cx = x
             run.cy = y - 1.9f * stick.radius
         } else if (look == -1) {
+            if (wheelActive) manual = true // Preserve second-thumb aiming and manual selection.
             if (menu) {
                 if (nx !in 0f..1f || ny !in 0f..1f) return
                 out.absolute(nx,ny)
@@ -105,7 +148,11 @@ class NativeTouch(private val out: TouchOutput) {
     }
 
     fun move(id: Int, x: Float, y: Float) {
-        if (id == stick.pointer) {
+        if (id == wheel.pointer) {
+            dxWheel = x-wheelX
+            dyWheel = y-wheelY
+            pointWheel()
+        } else if (id == stick.pointer) {
             val r = stick.radius
             val dx = x-stick.cx
             val dy = stick.cy-y
@@ -123,7 +170,7 @@ class NativeTouch(private val out: TouchOutput) {
             if (menu) {
                 if (abs(y-startY) > 1.8f*u) scrolling = true
                 if (scrolling && dy != 0f) out.scroll(dy/(4*u))
-            } else if (dx != 0f || dy != 0f) {
+            } else if ((!wheelActive || manual) && (dx != 0f || dy != 0f)) {
                 val gain = (if (aim) 3f else 7f)/u
                 out.relative(dx*gain,dy*gain)
             }
@@ -133,6 +180,16 @@ class NativeTouch(private val out: TouchOutput) {
     }
 
     fun up(id: Int, cancelled: Boolean = false) {
+        if (id == wheel.pointer) {
+            if (!cancelled && pointed && !manual && out.cursorFree()) {
+                // Queue selection before releasing Space so Unity can process the click first.
+                wheel.pointer = -1
+                closing = true
+                set(LEFT,true)
+                set(LEFT,false)
+            } else releaseWheel()
+            return
+        }
         if (id == look) {
             if (menu && !cancelled && !scrolling) {
                 set(LEFT,true)
@@ -161,5 +218,8 @@ class NativeTouch(private val out: TouchOutput) {
         for (id in listOf(look,stick.pointer) + buttons.map { it.pointer })
             if (id >= 0 && id !in ids) up(id,true)
     }
-    fun reset() = sync(intArrayOf())
+    fun reset() {
+        sync(intArrayOf())
+        releaseWheel()
+    }
 }
