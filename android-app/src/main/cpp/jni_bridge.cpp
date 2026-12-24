@@ -698,3 +698,13 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeRequestPauseSave(JNIEnv*, jclass) {
     return machlator::frameworks::request_pause_save();
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeEnableMods(JNIEnv*, jclass, jint mask) {
+    machlator::frameworks::enable_winter_mods(mask);
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeModMessage(JNIEnv* env, jclass) {
+    auto text = machlator::frameworks::take_mod_message();
+    return text.empty() ? nullptr : env->NewStringUTF(text.c_str());
+}

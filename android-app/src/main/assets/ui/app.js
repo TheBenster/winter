@@ -48,7 +48,7 @@ function go(to) {
   if (to === 'code') form.code = '';
   draw();
 }
-const HOME = { files: 'main', gfx: 'main', drv: 'main', more: 'main', lic: 'more' };
+const HOME = { files: 'main', gfx: 'main', drv: 'main', more: 'main', mods: 'more', lic: 'more' };
 const base = () => S.game && S.game.ok ? 'files' : 'first';
 function back() {
   if (at === 'main' || at === 'first') return act('quit');
@@ -70,7 +70,7 @@ function steam() {
 /** The screen that fits the state: where to start, and where a step that has ended leads. */
 function route() {
   const signing = at === 'sign' || at === 'pw' || at === 'code', a = S.steam.auth, ok = S.game && S.game.ok;
-  const own = ['main', 'files', 'gfx', 'drv', 'more', 'lic'].includes(at);
+  const own = ['main', 'files', 'gfx', 'drv', 'more', 'mods', 'lic'].includes(at);
   if (!at) return go(S.game ? (ok ? 'main' : 'wrong') : S.job ? 'load' : 'first');
   if (own && !S.game) return go('first');
   if (own && !ok) return go('wrong');
@@ -217,8 +217,23 @@ ${s.loading ? '' : `<div class="btns" style="margin-top: 40px">${btn('refresh', 
     const line = (a, b) => `<div class="act"><div class="two"><b>${a[0]}</b><span>${a[1]}</span></div><div class="btns" style="gap: 12px">${b}</div></div>`;
     return [BG.set, page(T.settings, T.item.more, `<h2 class="sec">${T.saves}</h2>${line(T.sv, btn('exp', 'low', T.exp, () => act('export'), !S.saves) + btn('imp', 'low', T.imp, () => act('import')))}
 <h2 class="sec">${T.ctl}</h2>${tog('pad')}${tog('gyro')}${tog('buzz')}<h2 class="sec">${T.power}</h2>${tog('battery')}<h2 class="sec">${T.broke}</h2>${line(T.log, btn('log', 'low', T.share, () => act('log'), !S.log))}`,
-      `<div class="cabin" role="img" aria-label="${T.cabin}"></div><h2 style="font-size: 60px; font-weight: 900; letter-spacing: .04em">${T.name}</h2><p class="pale">${T.about} ${esc(S.ver)}</p>
+      `<div class="cabin" style="height:180px" role="img" aria-label="${T.cabin}"></div><h2 style="font-size: 60px; font-weight: 900; letter-spacing: .04em">${T.name}</h2><p class="pale">${T.about} ${esc(S.ver)}</p>
+${btn('openMods','mid', S.lang === 'ru' ? 'Моды' : 'Mods', () => go('mods'))}
 ${link('lic', T.lic, () => { lic = { names: S.licences, on: 0, text: '' }; go('lic'); act('licence', lic.names[0]); })}`)];
+  },
+  mods() {
+    const ru = S.lang === 'ru', m = S.mods, locked = m.busy || S.running;
+    const t = (en, russian) => ru ? russian : en;
+    const toggle = (id, name, detail) => `<button class="tog" role="switch" aria-checked="${m[id]}" ${locked ? 'disabled' : K(id, () => act('mod',id))}>${SMEAR}<span class="two"><b>${name}</b><span>${detail}</span></span><span class="sw ${m[id] ? 'yes' : ''}"></span></button>`;
+    const backups = m.backups.map((file,i) => btn('restore'+i,'low',esc(file.slice(6,21).replace(/^(....)(..)(..)_(..)(..)(..)$/, '$1-$2-$3 · $4:$5:$6')), () => act('restoreMod',file),locked)).join('');
+    return [BG.set,page(T.item.more,t('Mods','Моды'),
+      toggle('safe',t('Safe Mode','Безопасный режим'),t('Skip all plugins without losing settings.','Отключить все моды, сохранив настройки.')) +
+      toggle('scene',t('Scene names','Названия сцен'),t('Show the scene ID after traveling.','Показывать название сцены после перехода.')) +
+      toggle('windows',t('Window diagnostics','Диагностика окон'),t('Check camera and shader APIs at launch.','Проверить камеру и шейдеры при запуске.')) +
+      `<h2 class="sec">${t('Restore pre-launch saves','Копии перед запуском')}</h2>${backups || t('No backups yet','Копий пока нет')}`,
+      `<h2>${m.busy ? t('Backing up…','Копирование…') : locked ? t('Close the game first','Закройте игру') : m.safe ? t('Safe Mode on','Безопасный режим') : t('Survival only','Только выживание')}</h2>
+      <p class="pale">${t('Experimental. Winter keeps three backups before modded launches. See WinterMods in the log for results.','Перед запуском с модами сохраняются три последние копии. Результаты в журнале WinterMods.')}</p>
+      <h2>Seamless Interiors</h2><p class="pale">${t('Unsupported. This test checks Unity methods only. MelonLoader DLLs cannot run yet.','Не поддерживается. Проверяются только методы Unity. DLL MelonLoader пока недоступны.')}</p>`)];
   },
   lic() {
     const names = lic.names.map((n, i) => `<button type="button" class="${i === lic.on ? 'sel' : ''}" ${K('l' + i, () => { lic.on = i; act('licence', n); })}>${esc(n.replace(/\.(txt|md)$/, ''))}</button>`).join('');
@@ -286,7 +301,7 @@ function draw() {
   light();
 }
 const where = () => modal ? 'modal' : at;
-const START = { modal: 'no', main: 'survival', drv: () => 'd' + S.drv, gfx: 'g1', pick: 'get', pw: 'iname', code: 'icode', more: 'exp', files: 'folder', lic: 'l0' };
+const START = { modal: 'no', main: 'survival', drv: () => 'd' + S.drv, gfx: 'g1', pick: 'get', pw: 'iname', code: 'icode', more: 'exp', mods: 'safe', files: 'folder', lic: 'l0' };
 /** Shows which element is chosen; a choice that is gone falls back to the screen's first one. */
 function light() {
   const w = where();

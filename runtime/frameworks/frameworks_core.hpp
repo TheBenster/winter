@@ -96,6 +96,8 @@ enum CursorMode : int { kCursorUnknown = 0, kCursorFree = 1, kCursorLocked = 2 }
 int cursor_mode();
 // Android polls after the first frame. 1 ready, 3 unsupported, 4 rejected, 5 invoked.
 int pause_save_status(bool active);
+void enable_winter_mods(unsigned mask);
+std::string take_mod_message();
 bool request_pause_save();
 
 // The rumble motors for CoreHaptics (core_haptics.cpp): run the left and the right handle's motor at `left` / `right`

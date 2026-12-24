@@ -446,6 +446,14 @@ def main() -> int:
         print(f"\nNative-only build passed: {len(sources)} sources.")
         return 0
 
+    # Package each built-in plugin separately. Only enabled plugins are opened at runtime.
+    for plugin in ("scene", "windows"):
+        name = f"libwinter_{plugin}.so"
+        objects = compile_units([ROOT / "mods" / f"{plugin}.cpp"],
+                                common_flags + ["-fno-exceptions", "-fno-rtti"], {}, plugin)
+        link_and_strip(objects, ["-nostdlib++", "-Wl,--no-undefined", "-Wl,-z,max-page-size=16384"],
+                       name, version_name, WORK / "lib" / "arm64-v8a" / name)
+
     # 1b. libmlr_vkhook.so: custom Vulkan driver hook (vk_driver_hook.cpp). Linked -z global so that
     # the private libvulkan copy binds android_load_sphal_library / android_dlopen_ext to it; no libc++.
     hook_out = WORK / "lib" / "arm64-v8a" / "libmlr_vkhook.so"

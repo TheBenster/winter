@@ -156,6 +156,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var hud: GameHud
     private lateinit var meters: GameMeters
     private lateinit var saveButton: android.widget.Button
+    private var modsStarted = false
     private var saveUnsupported = false
     private var savePending = false
 
@@ -447,6 +448,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             MachlatorJni.nativeGetPerfStats(perfStats)
             if (hud.mode != LiveSettings.HUD_OFF) hud.setFps(perfStats[0])
             updateLoading(perfStats[1])
+            if (!quitStarted && resumed && perfStats[1] > 0 && intent.hasExtra("winter.mods")) {
+                if (!modsStarted) {
+                    modsStarted = true
+                    MachlatorJni.nativeEnableMods(intent.getIntExtra("winter.mods", 0))
+                }
+                if (ticks % 4 == 0) MachlatorJni.nativeModMessage()?.let { hud.say(it, ms = 5500L) }
+            }
             if (!saveUnsupported && perfStats[1] > 0 && !quitStarted) {
                 val status = MachlatorJni.nativePauseSaveStatus(resumed && hasWindowFocus())
                 if (status != 1) savePending = false

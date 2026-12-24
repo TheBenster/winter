@@ -112,3 +112,7 @@ button[disabled] { opacity: .4; }
 #modal > div { position: absolute; left: 380px; top: 280px; width: 840px; padding: 48px; background: #141D31; display: flex; flex-direction: column; gap: 18px; }
 #modal h2 { font-size: 56px; } #modal .btns { margin-top: 18px; }
 #toast { position: absolute; left: 96px; bottom: 112px; max-width: 900px; padding: 18px 28px; background: #E9EEF6; color: #0A101C; font-size: 27px; font-weight: 600; }
+
+/* Keep the More page within the 1600 x 900 stage, including the log controls. */
+.left:has([data-k="battery"]) .sec { font-size: 32px; margin-top: 10px; }
+.left:has([data-k="battery"]) .act, .left:has([data-k="battery"]) .tog { min-height: 74px; }

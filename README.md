@@ -23,6 +23,11 @@ the part of macOS it needs, and translates Metal to Vulkan.
 | --- | --- |
 | ![The game](screenshots/game.jpg) | ![Graphics](screenshots/graphics-en.jpg) |
 
+### Mods (experimental)
+
+[More → Mods](mods/README.md) offers two optional native Survival plugins, Safe Mode,
+pre-launch save backups and restoration. MelonLoader and Seamless Interiors are unsupported.
+
 ### Touch controls
 
 New installs show the on-screen controller when no physical gamepad is connected. Existing installs keep their

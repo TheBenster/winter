@@ -139,6 +139,14 @@ fun backupTests(work: File) {
     repeat(5) { SaveArchive.backup(home, manual, INFO, Date(1_800_000_000_000L + it * 1000L)) }
     eq("manual rotation", SaveArchive.backups(manual).size, SaveArchive.KEEP_BACKUPS)
     eq("import backups untouched", SaveArchive.backups(dir), list)
+    val mods = File(dir,"mods")
+    repeat(5) { SaveArchive.backup(home,mods,INFO,Date(1_900_000_000_000L + it * 1000L)) }
+    eq("mod rotation", SaveArchive.backups(mods).size, SaveArchive.KEEP_BACKUPS)
+    eq("mod backups leave manual backups intact", SaveArchive.backups(manual).size, SaveArchive.KEEP_BACKUPS)
+    eq("mod backups leave import backups intact", SaveArchive.backups(dir), list)
+    val modRestore = File(work,"restore_mods")
+    SaveArchive.backups(mods).last().inputStream().use { SaveArchive.unpack(it,modRestore) }
+    eq("oldest mod archive imports",File(modRestore,"Documents/s.sav").readText(),"1")
     val restore = File(work, "restore_manual")
     SaveArchive.backups(manual).first().inputStream().use { SaveArchive.unpack(it, restore) }
     eq("manual archive imports", File(restore, "Documents/s.sav").readText(), "1")

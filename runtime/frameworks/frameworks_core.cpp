@@ -1,5 +1,6 @@
 #include "frameworks_core.hpp"
 #include "pause_save.hpp"
+#include "winter_mods.hpp"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -226,6 +227,7 @@ void tick_run_loop_timers() {
     pump_virtual_mouse();
     pump_virtual_keyboard();
     pause_save::tick();
+    mods::tick();
     deliver_pending_window_events();
     // The run loop holds each scheduled timer (the +1 of nstimer_scheduled) and the timer its target and userInfo, as
     // Foundation's do; an invalidated or fired one-shot timer leaves g_timers here and those references go. Until
@@ -3017,6 +3019,14 @@ bool cf_number_value(const void* obj, CfNumberValue* out) {
         return true;
     }
     return false;
+}
+
+void enable_winter_mods(unsigned mask) { mods::requested = mask & 3u; }
+std::string take_mod_message() {
+    std::lock_guard guard(mods::lock);
+    std::string result;
+    result.swap(mods::pending);
+    return result;
 }
 
 int pause_save_status(bool active) {

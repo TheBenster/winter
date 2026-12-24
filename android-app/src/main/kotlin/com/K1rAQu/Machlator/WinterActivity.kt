@@ -74,6 +74,8 @@ class WinterActivity : Activity() {
     private var afterAccess: (() -> Unit)? = null
     private var wanted: List<Int> = emptyList()
 
+    @Volatile private var snapshots: List<File> = emptyList()
+    @Volatile private var preparingMods = false
     private val prefs get() = Winter.prefs(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -263,6 +265,12 @@ class WinterActivity : Activity() {
             put("gpu", gpu)
             put("sh", JSONObject().put("total", shaders.first).put("ready", shaders.second))
             put("ctl", JSONObject().put("pad", live.padEnabled).put("gyro", live.gyro).put("buzz", live.rumble).put("battery", live.batterySaver))
+            put("mods", JSONObject().apply {
+                for (key in listOf("safe","scene","windows"))
+                    put(key,prefs.getBoolean("mods.$key",false))
+                put("backups",JSONArray(snapshots.map { it.name }))
+                put("busy",preparingMods)
+            })
             put("saves", saves)
             put("log", log != null)
             put("licences", JSONArray(licences))
@@ -360,6 +368,7 @@ class WinterActivity : Activity() {
                 entry?.let { e ->
                     shaders = Winter.shaders(this, e.id, Winter.driverId(this).takeIf { id -> drivers.any { it.id == id } } ?: "")
                     saves = SaveArchive.collect(GameLibrary.savesDir(this, e.id)).size
+                    snapshots = SaveArchive.backups(File(Winter.backupDir(this,e.id),"mods"))
                     log = Winter.lastLog(this)
                 }
             }.onFailure { StoreLog.i("MLR_STORE", "winter: look: $it") }
@@ -381,7 +390,30 @@ class WinterActivity : Activity() {
     // ---------------------------------------------------------------- what the page asks for
 
     private fun act(name: String, v: Any?) {
+        if (preparingMods && name !in listOf("ready","quit")) return
         when (name) {
+            "mod" -> if (v is String && v in listOf("safe","scene","windows") && idle()) {
+                val key = "mods.$v"
+                prefs.edit().putBoolean(key,!prefs.getBoolean(key,false)).apply()
+                push()
+            }
+            "restoreMod" -> if (idle()) {
+                val archive = snapshots.firstOrNull { it.name == v } ?: return
+                work.execute {
+                    runCatching {
+                        val m = archive.inputStream().use { SaveArchive.unpack(it,staging()) }
+                        check(m.bundleId == entry?.id)
+                        main.post {
+                            ask("import2",tr("Restore backup?", "Восстановить копию?"),
+                                m.created.replace('T',' ') + tr(". Current saves will be backed up.", ". Текущие сохранения останутся в резерве."),
+                                tr("Restore","Восстановить"))
+                        }
+                    }.onFailure {
+                        SaveArchive.deleteTree(staging())
+                        toast("Cannot read backup", "Ошибка чтения копии")
+                    }
+                }
+            }
             "ready" -> { ready = true; if (looked) push() }
             "quit" -> finishAndRemoveTask()
             "lang" -> { L10n.set(this, v as String); push() }
@@ -481,9 +513,39 @@ class WinterActivity : Activity() {
         val e = entry ?: return
         if (starting) return
         if (!f.main.appDir.isDirectory) { look(); return }
+        val launch = Winter.startIntent(this, e, f, part)
+        val mask = (if (prefs.getBoolean("mods.scene",false)) 1 else 0) or
+            (if (prefs.getBoolean("mods.windows",false)) 2 else 0)
+        if (mask == 0 || part != "survival" || prefs.getBoolean("mods.safe",false)) {
+            beginGame(launch)
+            return
+        }
+        val info = archiveInfo()
+        preparingMods = true
+        push()
+        toast("Backing up saves before loading mods…","Копирование сохранений перед запуском модов…")
+        work.execute {
+            val failure = runCatching {
+                val dir = File(Winter.backupDir(this,e.id),"mods")
+                SaveArchive.backup(GameLibrary.savesDir(this,e.id),dir,info)
+                snapshots = SaveArchive.backups(dir)
+            }.exceptionOrNull()
+            main.post {
+                preparingMods = false
+                if (!isDestroyed && !isFinishing) {
+                    push()
+                    if (failure != null) toast("Backup failed. Launch cancelled.","Ошибка копирования. Запуск отменён.")
+                    else if (entry?.id == e.id && hasWindowFocus() && idle())
+                        beginGame(launch.putExtra("winter.mods",mask))
+                }
+            }
+        }
+    }
+
+    private fun beginGame(launch: Intent) {
         starting = true
         StoreJob.pauseForGame(this)
-        startActivity(Winter.startIntent(this, e, f, part))
+        startActivity(launch)
         @Suppress("DEPRECATION")  // acts on the start just made, on every Android version
         overridePendingTransition(0, 0)
     }
