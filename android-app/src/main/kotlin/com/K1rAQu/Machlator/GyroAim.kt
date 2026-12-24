@@ -18,7 +18,7 @@ import android.view.Surface
  * "look right" is the turn about the screen's vertical axis, "look up" the tilt of the screen's top towards the
  * player (the screen is a window: tilting its top towards oneself points it up).
  */
-class GyroAim(private val activity: Activity, private val onTurn: (yawRight: Float, pitchUp: Float) -> Unit) :
+class GyroAim(private val activity: Activity, private val onTurn: (yawRight: Float, pitchUp: Float, timestampNs: Long) -> Unit) :
     SensorEventListener {
     private val manager = activity.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val sensor: Sensor? = manager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
@@ -35,7 +35,7 @@ class GyroAim(private val activity: Activity, private val onTurn: (yawRight: Flo
         if (!listening) return
         manager?.unregisterListener(this)
         listening = false
-        onTurn(0f, 0f)
+        onTurn(0f, 0f, 0L)
     }
 
     override fun onSensorChanged(e: SensorEvent) {
@@ -52,7 +52,7 @@ class GyroAim(private val activity: Activity, private val onTurn: (yawRight: Flo
             else -> { sx = gx; sy = gy }
         }
         // Turning about "up" by the right-hand rule swings the screen's face to the right, so the view goes left.
-        onTurn(-sy, sx)
+        onTurn(-sy, sx, e.timestamp)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

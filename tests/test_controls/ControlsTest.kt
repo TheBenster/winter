@@ -1,6 +1,7 @@
 // PC test of the on-screen controller (android-app/.../PadEngine.kt): what fingers do, what reaches the game.
 // Run by tests/test_controls/run_controls_test.py.
 
+import com.K1rAQu.Machlator.TouchGyro
 import com.K1rAQu.Machlator.NativeTouch
 import com.K1rAQu.Machlator.GyroStick
 import com.K1rAQu.Machlator.PadButtons
@@ -169,6 +170,25 @@ private fun eyeTests() {
     check("switched off: nothing is drawn, nothing is pressed", s.pad.controls.none { s.pad.shown(it) } && s.out.neutral && !s.pad.hidden)
 }
 
+private fun touchGyroTests() {
+    val gyro = TouchGyro()
+    val start = 900_000_000_000_000L
+    for (hz in listOf(50, 100, 200, 400)) {
+        gyro.reset()
+        eq("prime at $hz Hz", gyro.gain(start), 0f)
+        var total = 0f
+        for (i in 1..hz) total += gyro.gain(start + i * 1_000_000_000L / hz)
+        eq("one second of mouse motion at $hz Hz", total, 600f)
+    }
+    val t = start + 2_000_000_000L
+    eq("discard long gap", gyro.gain(t), 0f)
+    eq("original 200 Hz gain", gyro.gain(t + 5_000_000), 3f)
+    eq("duplicate timestamp", gyro.gain(t + 5_000_000), 0f)
+    eq("backwards timestamp", gyro.gain(t), 0f)
+    gyro.reset()
+    eq("resume after short pause", gyro.gain(t + 10_000_000), 0f)
+}
+
 private fun gyroTests() {
     println("-- gyroscope")
     val s = Setup()
@@ -269,6 +289,7 @@ fun main() {
     stickTests()
     eyeTests()
     gyroTests()
+    touchGyroTests()
     println("\n$checks checks, $failures failed")
     exitProcess(if (failures == 0) 0 else 1)
 }

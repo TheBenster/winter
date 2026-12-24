@@ -12,6 +12,22 @@ interface TouchOutput {
     fun scroll(y: Float)
 }
 
+/** Native mouse motion accumulates, unlike a stick position. At 200 Hz the old delta was 3 per sample. */
+class TouchGyro {
+    private var previousNs = 0L
+
+    fun reset() { previousNs = 0L }
+
+    fun gain(timestampNs: Long): Float {
+        val previous = previousNs
+        previousNs = timestampNs
+        val elapsed = timestampNs - previous
+        // Prime on start and discard stale intervals instead of turning through a sensor outage.
+        if (previous <= 0L || elapsed !in 1L..50_000_000L) return 0f
+        return 3f * (elapsed / 5_000_000f)
+    }
+}
+
 class NativeTouch(private val out: TouchOutput) {
     companion object {
         const val LEFT = -1

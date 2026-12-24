@@ -268,7 +268,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         hud.addTo(root)
         meters = GameMeters(this, hud)
 
-        gyroAim = GyroAim(this) { yaw, pitch -> if (controllerThere) controller.gyro(yaw, pitch, live) else pad.gyro(yaw, pitch) }
+        gyroAim = GyroAim(this) { yaw, pitch, timestampNs ->
+            if (controllerThere) controller.gyro(yaw, pitch, live) else pad.gyro(yaw, pitch, timestampNs)
+        }
         pad.setGyro(live.gyroSens, live.gyroInvertX, live.gyroInvertY)
         (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, ui)
         refreshControllers(announce = false)

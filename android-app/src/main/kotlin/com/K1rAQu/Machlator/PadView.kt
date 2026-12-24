@@ -87,12 +87,16 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
         engine.gyroInvertY = invertY
     }
 
+    private val touchGyro = TouchGyro()
+
     /** The console turned (GyroAim). */
-    fun gyro(yawRight: Float, pitchUp: Float) {
+    fun gyro(yawRight: Float, pitchUp: Float, timestampNs: Long) {
         if (mode == Mode.PAD) engine.gyro(yawRight, pitchUp)
-        else if (controlsEnabled && !touch.wheelActive && touch.aim) {
+        else {
+            val gain = touchGyro.gain(timestampNs)
+            if (gain == 0f || !controlsEnabled || touch.wheelActive || !touch.aim) return
             val (x,y) = GyroStick.of(yawRight,pitchUp,engine.gyroSens,engine.gyroInvertX,engine.gyroInvertY)
-            if (x != 0f || y != 0f) MachlatorJni.nativeTouchMotion(0, x*3f, -y*3f)
+            if (x != 0f || y != 0f) MachlatorJni.nativeTouchMotion(0, x * gain, -y * gain)
         }
     }
 
@@ -175,6 +179,7 @@ class PadView(ctx: Context, private val surface: View) : View(ctx), PadSink {
 
     /** Neutral state to the game. */
     fun reset() {
+        touchGyro.reset()
         fingers = 0
         cancelNative()
         engine.reset()
