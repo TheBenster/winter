@@ -34,6 +34,9 @@ const page = (crumb, title, left, right, keys) => `<div class="title"><span clas
 <div class="left">${left}</div><div class="right">${right}</div><div class="keys">${keys || ''}${key('B', T.back, back)}</div>`;
 const H = (text, warn) => `<h2 class="big2 ${warn ? 'warn' : ''}">${text}</h2>`;
 const other = () => S.lang === 'ru' ? 'en' : 'ru';
+const subtitle = () => S.experimental
+  ? `<span class="warn">${S.lang === 'ru' ? 'Экспериментальная сборка' : 'Experimental'}</span> · ${T.sub}`
+  : T.sub;
 const langKey = () => key('Y', T.other, () => act('lang', other()), other());
 const ready = () => S.sh.total > 0 && S.sh.ready >= S.sh.total;
 const need = (ok) => `<h2>${T.need}</h2><div class="huge"><span class="head ${ok ? 'ok' : 'warn'}">2.61</span><span>${T.from}</span></div><p class="pale">${T.why}</p>`;
@@ -123,7 +126,7 @@ const SCREENS = {
     const dots = [S.job && `<span class="dot warn">${T.st_load} ${pct(share(S.job))}</span>`,
       S.sh.total && `<span class="dot ${ready() ? 'ok' : 'warn'}">${ready() ? T.st_ok : T.st_part(S.sh.ready, S.sh.total)}</span>`,
       `<span>${d ? esc(d.name) : T.system}</span>`, `<span>${RES[resAt()][1]}${S.gfx.up ? ', ' + UPS[S.gfx.up] : ''}</span>`];
-    return [BG.main, `<div class="name"><h1>${T.name}</h1><span class="soft">${T.sub}</span></div>
+    return [BG.main, `<div class="name"><h1>${T.name}</h1><span class="soft">${subtitle()}</span></div>
 <nav class="menu" aria-label="${T.menu}">${items.slice(0, 3).map(row).join('')}<div class="line"></div>${items.slice(3).map(row).join('')}</nav>
 <p class="note">${cur.note}</p><div class="status">${dots.filter(Boolean).join('')}</div>
 <div class="keys">${langKey()}${key('A', cur.act, () => cur.a())}${key('B', T.quit, back)}</div>`];
@@ -131,7 +134,7 @@ const SCREENS = {
   first() {
     const spec = [[T.store, 'Steam'], [T.version, '2.61'], [T.build, T.mac]].map(([a, b]) => `<div class="spec"><span>${a}</span><span class="head warn">${b}</span></div>`).join('');
     const way = (b, note) => `<div class="way">${b}<span class="soft">${note}</span></div>`;
-    return [BG.first, `<div class="small"><span class="head">${T.name}</span><span class="soft">${T.sub}</span></div>
+    return [BG.first, `<div class="small"><span class="head">${T.name}</span><span class="soft">${subtitle()}</span></div>
 <div class="start"><h1>${T.head}</h1><div class="specs">${spec}</div><div class="ways">
 ${way(btn('dl', 'hot wide', S.job || S.prep ? T.dl_on : T.dl, steam), T.dl_note)}
 ${way(btn('folder', 'wide', S.seek ? T.seek : T.pick, () => act('folder')), S.away ? `<span class="warn">${T.away}: ${esc(S.away)}</span>` : T.pick_note)}</div></div>

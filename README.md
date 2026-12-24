@@ -2,6 +2,20 @@
 
 [English](#english) · [Русский](#русский)
 
+### Winter Experimental
+
+Pushes to `seamless-interiors` build the **Winter-Experimental** artifact in GitHub Actions.
+Extract the ZIP and install `Winter-Experimental.apk` alongside Winter. You can also build it
+locally with `python3 tools/build_apk.py --experimental`.
+
+The experimental app (`com.winter.tld.experimental`) has separate saves, backups, settings
+and shader caches. Use **Choose folder** to reuse your existing Mac game files, then start a
+test save. Both apps can access a folder you select. Use separate folders for Steam downloads
+and repairs. Experimental defaults to `Games/Winter Experimental` for new downloads.
+
+This branch is for work on a native port of [Seamless Interiors by karsontr13](https://github.com/karsontr13/TLD-Seamless-Interiors).
+The initial build includes the existing window diagnostics only. Live windows are still in development.
+
 ## English
 
 **Engine: [Machlator](https://github.com/K1rAQu/Machlator) by K1rAQu** (MIT). Winter is built on it: the engine runs the Mac

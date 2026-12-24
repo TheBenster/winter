@@ -1,7 +1,7 @@
 name: Winter APK
 on:
   push:
-    branches: [touch-controls]
+    branches: [touch-controls, seamless-interiors]
   workflow_dispatch:
 
 permissions:
@@ -15,8 +15,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build signed touch APK
-        if: github.ref == 'refs/heads/touch-controls'
+      - name: Check app IDs, labels and providers
+        run: python3 tests/test_winter/test_variants.py
+      - name: Build signed APK
+        if: github.ref == 'refs/heads/touch-controls' || github.ref == 'refs/heads/seamless-interiors'
         env:
           WINTER_KEYSTORE_BASE64: ${{ secrets.WINTER_KEYSTORE_BASE64 }}
           WINTER_KEYSTORE_PASSWORD: ${{ secrets.WINTER_KEYSTORE_PASSWORD }}
@@ -31,12 +33,16 @@ jobs:
           printf '%s' "$WINTER_KEYSTORE_BASE64" | base64 --decode > "$WINTER_KEYSTORE"
           unset WINTER_KEYSTORE_BASE64
           test -s "$WINTER_KEYSTORE"
-          python3 tools/build_apk.py --accept-licenses
+          args=()
+          if [[ "$GITHUB_REF" == refs/heads/seamless-interiors ]]; then
+            args+=(--experimental)
+          fi
+          python3 tools/build_apk.py --accept-licenses "${args[@]}"
       - name: Build local-key APK on other refs
-        if: github.ref != 'refs/heads/touch-controls'
+        if: github.ref != 'refs/heads/touch-controls' && github.ref != 'refs/heads/seamless-interiors'
         run: python3 tools/build_apk.py --accept-licenses
       - uses: actions/upload-artifact@v4
         with:
-          name: Winter-touch
-          path: work/Winter.apk
+          name: ${{ github.ref == 'refs/heads/seamless-interiors' && 'Winter-Experimental' || 'Winter-touch' }}
+          path: ${{ github.ref == 'refs/heads/seamless-interiors' && 'work/Winter-Experimental.apk' || 'work/Winter.apk' }}
           if-no-files-found: error

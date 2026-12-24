@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,9 +29,18 @@ import toolchain  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = ROOT / "android-app"
 WORK = ROOT / "work" / "apk_build"
-OUT_APK = ROOT / "work" / "Winter.apk"
-# The app's id. The classes keep their own package (com.K1rAQu.Machlator.*), which the JNI symbols are named after.
-PACKAGE = "com.winter.tld"
+
+# Only the install identity changes. Kotlin classes keep the package used by the JNI symbols.
+@dataclass(frozen=True)
+class Variant:
+    package: str
+    label: str
+    apk: Path
+
+
+STANDARD = Variant("com.winter.tld", "Winter", ROOT / "work" / "Winter.apk")
+EXPERIMENTAL = Variant("com.winter.tld.experimental", "Winter Experimental", ROOT / "work" / "Winter-Experimental.apk")
+
 # Object files and dependency lists survive between builds (WORK is wiped every time): only translation units whose
 # source, headers or flags changed are compiled again.
 OBJ_CACHE = ROOT / "work" / "obj_cache"
@@ -247,19 +257,26 @@ def signing_env() -> dict[str, str]:
     return env
 
 
-def package_apk(version_code: int, version_name: str, native_libs: list[Path], keystore: Path) -> None:
-    """aapt2 link + dex + native libraries + zipalign + sign.
-
-    aapt2 --rename-manifest-package gives the app its id and keeps the class names. The provider authorities follow the
+def manifest_for(variant: Variant) -> str:
+    """aapt2 --rename-manifest-package gives the app its id and keeps the class names. The provider authorities follow the
     id: "<id>.logs" and "<id>.saves" (LogFileProvider and SavesDocumentsProvider build the same strings from
     Context.packageName).
     """
     text, n = re.subn(r'android:authorities="' + re.escape(manifest_package()) + r'\.(logs|saves)"',
-                      lambda m: f'android:authorities="{PACKAGE}.{m.group(1)}"', MANIFEST.read_text(encoding="utf-8"))
+                      lambda m: f'android:authorities="{variant.package}.{m.group(1)}"', MANIFEST.read_text(encoding="utf-8"))
     if n != 2 or len(re.findall(r'android:authorities="', text)) != 2:
         raise SystemExit(f"expected the .logs and .saves android:authorities in {MANIFEST}")
+    if variant == EXPERIMENTAL:
+        label = 'android:label="@string/app_name"'
+        if text.count(label) != 1:
+            raise SystemExit(f"expected an application label in {MANIFEST}")
+        text = text.replace(label, 'android:label="@string/app_name_experimental"')
+    return text
+
+
+def package_apk(version_code: int, version_name: str, native_libs: list[Path], keystore: Path, variant: Variant) -> None:
     manifest = WORK / "AndroidManifest.xml"
-    manifest.write_text(text, encoding="utf-8")
+    manifest.write_text(manifest_for(variant), encoding="utf-8")
     unaligned_apk = WORK / "unaligned.apk"
     aligned_apk = WORK / "aligned.apk"
     run([
@@ -284,7 +301,7 @@ def package_apk(version_code: int, version_name: str, native_libs: list[Path], k
         "-A",
         str(WORK / "assets"),
         "--rename-manifest-package",
-        PACKAGE,
+        variant.package,
         "-o",
         str(unaligned_apk),
     ])
@@ -306,7 +323,7 @@ def package_apk(version_code: int, version_name: str, native_libs: list[Path], k
         "--key-pass",
         "env:WINTER_KEYSTORE_PASSWORD",
         "--out",
-        str(OUT_APK),
+        str(variant.apk),
         str(aligned_apk),
     ], env=signing_env())
 
@@ -328,21 +345,23 @@ def adb_device_state() -> tuple[str | None, str]:
     return None, "no device connected"
 
 
-def install(launch: bool) -> None:
+def install(launch: bool, variant: Variant) -> None:
     """Installs the APK on the connected device; a missing device is a note, not an error."""
     serial, state = adb_device_state()
     if serial is None:
         print(f"\nInstall skipped: {state}.")
         return
-    print(f"\n== Installing {PACKAGE} on {serial} ==")
-    run([ADB, "-s", serial, "install", "-r", str(OUT_APK)])
+    print(f"\n== Installing {variant.package} on {serial} ==")
+    run([ADB, "-s", serial, "install", "-r", str(variant.apk)])
     if launch:
-        run([ADB, "-s", serial, "shell", "am", "start", "-n", f"{PACKAGE}/{manifest_package()}.WinterActivity"])
+        run([ADB, "-s", serial, "shell", "am", "start", "-n", f"{variant.package}/{manifest_package()}.WinterActivity"])
 
 
 def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)  # keep our lines in order with the tools' own output
     parser = argparse.ArgumentParser(description="Build Winter.apk")
+    parser.add_argument("--experimental", action="store_true",
+                        help="Build Winter-Experimental.apk with a separate app ID and save storage")
     parser.add_argument("--deps-only", action="store_true",
                         help="Only check the toolchain and download what is missing; build nothing")
     parser.add_argument("--no-download", action="store_true",
@@ -360,6 +379,7 @@ def main() -> int:
                              "Vulkan-ValidationLayers Android release, Apache-2.0) into the APK; the marker file "
                              "machlator_vk_validation turns it on. Never for a release.")
     args = parser.parse_args()
+    variant = EXPERIMENTAL if args.experimental else STANDARD
     host_load.be_gentle()  # below-normal priority, half the cores (MACHLATOR_FULL_SPEED=1 for all of them)
 
     if args.deps_only:
@@ -373,7 +393,7 @@ def main() -> int:
         print("== Native-only build: libmachlator.so (no APK, no new version) ==")
     else:
         # The version is the first line of every build log, and the runtime prints it first in every game log.
-        print(f"== Building Winter {version_name} (versionCode {version_code}) ==")
+        print(f"== Building {variant.label} {version_name} (versionCode {version_code}) ==")
     configure_toolchain(toolchain.ensure(download_missing=not args.no_download, accept_licenses=args.accept_licenses))
 
     if WORK.exists():
@@ -583,13 +603,19 @@ def main() -> int:
             "CN=Winter Debug,O=Winter,C=US",
         ], env=signing_env())
 
-    OUT_APK.parent.mkdir(parents=True, exist_ok=True)
-    package_apk(version_code, version_name, native_libs, keystore)
+    variant.apk.parent.mkdir(parents=True, exist_ok=True)
+    package_apk(version_code, version_name, native_libs, keystore, variant)
+    run([APKSIGNER, "verify", str(variant.apk)])
+    # Check the final APK, including the ID rewritten by aapt2, before uploading or installing it.
+    info = subprocess.check_output([AAPT2, "dump", "badging", variant.apk], encoding="utf-8")
+    if f"package: name='{variant.package}'" not in info or f"application-label:'{variant.label}'" not in info:
+        raise SystemExit(f"Unexpected package or launcher name in {variant.apk}")
+    print(f"Verified {variant.label} ({variant.package})")
     store_version(version_code, version_name)
-    print(f"\nBuilt signed APK: {OUT_APK} ({OUT_APK.stat().st_size} bytes), package {PACKAGE}, "
+    print(f"\nBuilt signed APK: {variant.apk} ({variant.apk.stat().st_size} bytes), package {variant.package}, "
           f"version {version_name} (versionCode {version_code})")
     if args.install:
-        install(args.launch)
+        install(args.launch, variant)
 
     return 0
 

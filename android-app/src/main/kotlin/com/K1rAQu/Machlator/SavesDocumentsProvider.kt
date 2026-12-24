@@ -56,7 +56,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
     }
 
     private lateinit var appCtx: Context
-    private val title = "Winter"
+    private val title by lazy { appCtx.applicationInfo.loadLabel(appCtx.packageManager).toString() }
     private val gamesDir get() = File(appCtx.filesDir, "games")
 
     override fun onCreate(): Boolean {

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Winter</string>
+    <string name="app_name_experimental">Winter Experimental</string>
     <color name="night">#FF0A101C</color>
 
     <style name="Theme.Winter" parent="@android:style/Theme.DeviceDefault.NoActionBar">

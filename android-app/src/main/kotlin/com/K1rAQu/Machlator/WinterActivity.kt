@@ -40,6 +40,7 @@ import kotlin.math.abs
  * the state it shows ([push]), does what it asks for ([act]) and passes the controller's buttons on.
  */
 class WinterActivity : Activity() {
+    private val experimental get() = packageName.endsWith(".experimental")
     private companion object {
         const val PICK_GAME = 1
         const val PICK_PARENT = 2
@@ -234,6 +235,7 @@ class WinterActivity : Activity() {
         val w = maxOf(bounds.width(), bounds.height())
         val h = minOf(bounds.width(), bounds.height())
         return JSONObject().apply {
+            put("experimental", experimental)
             put("ver", packageManager.getPackageInfo(packageName, 0).versionName)
             put("lang", if (L10n.russian) "ru" else "en")
             put("hands", InputDevice.getDeviceIds().any { id ->
@@ -640,7 +642,7 @@ class WinterActivity : Activity() {
 
     private fun parent(): File = prefs.getString(KEY_PARENT, null)?.let { File(it) }
         ?: StoreJob.installedParent(this, "steam", Winter.STEAM_APP.toString())
-        ?: File(Environment.getExternalStorageDirectory(), "Games")
+        ?: File(Environment.getExternalStorageDirectory(), if (experimental) "Games/Winter Experimental" else "Games")
 
     /** Prepares the download of [wanted] and starts it. [waitWifi]: the network here is metered, it waits for another. */
     private fun download(waitWifi: Boolean, pinned: Boolean = true) {
