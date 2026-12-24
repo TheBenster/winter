@@ -240,6 +240,13 @@ def manifest_package() -> str:
 JAVA_RESOURCES: dict[str, bytes] = {}
 
 
+def signing_env() -> dict[str, str]:
+    # Keep the existing local debug key compatible. Never put passwords in run()'s logged argv.
+    env = TC.env()
+    env.setdefault("WINTER_KEYSTORE_PASSWORD", "android")
+    return env
+
+
 def package_apk(version_code: int, version_name: str, native_libs: list[Path], keystore: Path) -> None:
     """aapt2 link + dex + native libraries + zipalign + sign.
 
@@ -295,13 +302,13 @@ def package_apk(version_code: int, version_name: str, native_libs: list[Path], k
         "--ks",
         str(keystore),
         "--ks-pass",
-        "pass:android",
+        "env:WINTER_KEYSTORE_PASSWORD",
         "--key-pass",
-        "pass:android",
+        "env:WINTER_KEYSTORE_PASSWORD",
         "--out",
         str(OUT_APK),
         str(aligned_apk),
-    ])
+    ], env=signing_env())
 
 
 def adb_device_state() -> tuple[str | None, str]:
@@ -560,13 +567,13 @@ def main() -> int:
             "2048",
             "-validity",
             "10000",
-            "-storepass",
-            "android",
-            "-keypass",
-            "android",
+            "-storepass:env",
+            "WINTER_KEYSTORE_PASSWORD",
+            "-keypass:env",
+            "WINTER_KEYSTORE_PASSWORD",
             "-dname",
             "CN=Winter Debug,O=Winter,C=US",
-        ])
+        ], env=signing_env())
 
     OUT_APK.parent.mkdir(parents=True, exist_ok=True)
     package_apk(version_code, version_name, native_libs, keystore)

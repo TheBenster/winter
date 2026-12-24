@@ -15,7 +15,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python3 tools/build_apk.py --accept-licenses
+      - name: Build signed touch APK
+        if: github.ref == 'refs/heads/touch-controls'
+        env:
+          WINTER_KEYSTORE_BASE64: ${{ secrets.WINTER_KEYSTORE_BASE64 }}
+          WINTER_KEYSTORE_PASSWORD: ${{ secrets.WINTER_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${WINTER_KEYSTORE_BASE64:?Missing WINTER_KEYSTORE_BASE64 secret}"
+          : "${WINTER_KEYSTORE_PASSWORD:?Missing WINTER_KEYSTORE_PASSWORD secret}"
+          umask 077
+          WINTER_KEYSTORE=$(mktemp "$RUNNER_TEMP/winter.XXXXXXXX")
+          export WINTER_KEYSTORE
+          trap 'rm -f "$WINTER_KEYSTORE"' EXIT
+          printf '%s' "$WINTER_KEYSTORE_BASE64" | base64 --decode > "$WINTER_KEYSTORE"
+          unset WINTER_KEYSTORE_BASE64
+          test -s "$WINTER_KEYSTORE"
+          python3 tools/build_apk.py --accept-licenses
+      - name: Build local-key APK on other refs
+        if: github.ref != 'refs/heads/touch-controls'
+        run: python3 tools/build_apk.py --accept-licenses
       - uses: actions/upload-artifact@v4
         with:
           name: Winter-touch
