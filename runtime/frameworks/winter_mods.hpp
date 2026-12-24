@@ -1,6 +1,8 @@
 #pragma once
 #include "../../mods/loader.hpp"
 #include "pause_save.hpp"
+#include "camera_test.hpp"
+#include "../graphics/metal/metal_api.hpp"
 #include <mutex>
 
 namespace machlator::frameworks::mods {
@@ -68,16 +70,37 @@ struct Snapshot {
     }
 };
 
+// This opt-in test runs in the host. The plugin ABI stays read-only.
+inline bool cameraTrial(Snapshot& snapshot, const std::string& scene, int64_t time) {
+    static camera_test::Trial<camera_test::Camera> trial;
+    static camera_test::Camera rig;
+    static bool bound = false;
+    if (!snapshot.api.scene) {
+        publish("Camera test: scene unavailable");
+        return false;
+    }
+    bool outside = scene == "LakeRegion";
+    gfx::metal::MetalPerfStats stats{};
+    gfx::metal::get_perf_stats(stats);
+    bool focused = pause_save::foreground && !stats.surface_lost;
+    if (outside && focused && !bound)
+        bound = rig.bind(*pause_save::symbols);
+    publish(trial.tick(rig,{time,stats.total_frames,stats.total_draws,stats.gpu_queue_busy_ns},outside,focused));
+    return trial.phase != decltype(trial)::Finished;
+}
+
 inline void tick() {
     auto mask = requested.load(std::memory_order_relaxed);
     if (!mask || !pause_save::symbols || !pthread_equal(pthread_self(),pause_save::mainThread)) return;
     static int64_t next = 0;
     static Snapshot snapshot;
     static winter_mods::Loader loader;
-    static bool initialized = false;
+    static bool initialized = false, inside = false;
     auto time = pause_save::now();
-    if (time < next) return;
-    next = time + 1500;
+    if (inside || time < next) return;
+    inside = true;
+    struct Exit { ~Exit() { inside = false; } } exit;
+    next = time + ((mask & 4u) ? 500 : 1500);
     if (!initialized) {
         if (!snapshot.init(*pause_save::symbols)) { requested = 0; return; }
         initialized = true;
@@ -85,7 +108,7 @@ inline void tick() {
     }
     if (!snapshot.api.thread_current()) return;
     std::string scene;
-    if ((mask & 1) && snapshot.api.scene) {
+    if ((mask & 5u) && snapshot.api.scene) {
         for (auto ch : snapshot.api.activeScene()) scene += ch >= 32 && ch < 127 ? char(ch) : '?';
     }
     auto result = loader.tick(mask,{1,scene.c_str(),snapshot.caps});
@@ -94,7 +117,8 @@ inline void tick() {
         mask &= ~1u;
     }
     publish(result);
-    // The window probe runs only once.
-    requested = mask & 1u;
+    if ((mask & 4u) && !cameraTrial(snapshot,scene,time)) mask &= ~4u;
+    // The metadata probe runs only once.
+    requested = mask & ~2u;
 }
 }

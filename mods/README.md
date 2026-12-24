@@ -16,10 +16,34 @@ ZIPs. A backup error cancels launch. With no saves there is nothing to back up.
 Select a timestamp on the Mods page to restore through the normal confirmation dialog.
 Export your saves outside the app before testing or uninstalling.
 
+## Camera test
+
+In Winter Experimental, leave Safe Mode off and turn on **More → Mods → Camera test**.
+The switch resets on your next modded Survival launch. The other switches can stay off.
+Use a test save outdoors at Mystery Lake (`LakeRegion`). If you start inside a cabin,
+walk outside. When prompted, hold the view still for about 45 seconds. Keep the game
+in the foreground and avoid opening menus or changing scenes.
+
+After a 10-second settling period, Winter measures 15 seconds of normal play. It then
+starts a second camera with a 640 × 360 offscreen texture, allows five seconds to warm
+up and measures another 15 seconds. The HUD shows normal and second-camera FPS and
+draw calls per frame. **Texture unverified** means Unity did not expose a changing
+texture counter. The FPS comparison alone cannot prove a second view rendered.
+The test does not show a window, load an interior, or change how saves are made.
+
+After quitting, **More → Share log** includes the results or the reason the test
+stopped under `WinterMods`. The log also reports GPU queue busy time per game frame.
+This short test cannot predict sustained heat or battery use.
+
+The test runs in the host on the Unity thread. Its camera setup draws on
+[karsontr13's Seamless Interiors](https://github.com/karsontr13/TLD-Seamless-Interiors/blob/c3e8eb5/Core/WindowView/WindowPortals.cs)
+with the author's permission. No managed DLL is required for this test.
+
 ## Testing
 
 Run `sh tests/test_mods/run.sh` on Linux to build and load both shared libraries against
-synthetic frames. On device, start with just Window diagnostics enabled. Check More →
+synthetic frames and exercise the camera trial and cleanup with simulated Unity calls.
+On device, start with just Window diagnostics enabled. Check More →
 Share log for WinterMods. Next try Scene names on a disposable Survival save, enter a
 building and check for a scene change. After quitting, enable Safe Mode and repeat to
 verify no plugins load. Local backups do not protect against uninstalling the app.

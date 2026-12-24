@@ -8,3 +8,7 @@ for name in scene windows; do
 done
 c++ -std=c++20 -Wall -Wextra -Werror tests/test_mods/loader.cpp -ldl -o "$out/test"
 LD_LIBRARY_PATH="$out" "$out/test"
+c++ -std=c++20 -Wall -Wextra -Werror tests/test_mods/camera.cpp -o "$out/camera"
+"$out/camera"
+c++ -std=c++20 -Wall -Wextra -Werror tests/test_mods/camera_bridge.cpp -o "$out/bridge"
+"$out/bridge"

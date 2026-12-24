@@ -17,6 +17,8 @@ jobs:
           persist-credentials: false
       - name: Check app IDs, labels and providers
         run: python3 tests/test_winter/test_variants.py
+      - name: Test plugins and camera lifecycle
+        run: sh tests/test_mods/run.sh
       - name: Build signed APK
         if: github.ref == 'refs/heads/touch-controls' || github.ref == 'refs/heads/seamless-interiors'
         env:

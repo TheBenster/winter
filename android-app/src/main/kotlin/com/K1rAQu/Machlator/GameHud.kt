@@ -67,6 +67,9 @@ class GameHud(private val ctx: Context) {
     }
 
     private val note = row(16f, TEXT, body).apply {
+        isSingleLine = false
+        maxLines = 3
+        gravity = Gravity.CENTER_HORIZONTAL
         background = Stroke(ctx, toRight = false)
         setPadding(dp(30f), dp(8f), dp(72f), dp(10f))
         visibility = View.GONE

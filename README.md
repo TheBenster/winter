@@ -14,7 +14,9 @@ test save. Both apps can access a folder you select. Use separate folders for St
 and repairs. Experimental defaults to `Games/Winter Experimental` for new downloads.
 
 This branch is for work on a native port of [Seamless Interiors by karsontr13](https://github.com/karsontr13/TLD-Seamless-Interiors).
-The initial build includes the existing window diagnostics only. Live windows are still in development.
+To measure a second view, enable **More → Mods → Camera test** and load Survival outdoors at
+Mystery Lake. [Test instructions](mods/README.md#camera-test) explain the on-screen results.
+Live windows are still in development.
 
 ## English
 

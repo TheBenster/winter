@@ -453,7 +453,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     modsStarted = true
                     MachlatorJni.nativeEnableMods(intent.getIntExtra("winter.mods", 0))
                 }
-                if (ticks % 4 == 0) MachlatorJni.nativeModMessage()?.let { hud.say(it, ms = 5500L) }
+                if (ticks % 4 == 0) MachlatorJni.nativeModMessage()?.let {
+                    hud.say(it, ms = if (it.contains("draws/frame")) 15000L else 5500L)
+                }
             }
             if (!saveUnsupported && perfStats[1] > 0 && !quitStarted) {
                 val status = MachlatorJni.nativePauseSaveStatus(resumed && hasWindowFocus())

@@ -41,6 +41,9 @@ import kotlin.math.abs
  */
 class WinterActivity : Activity() {
     private val experimental get() = packageName.endsWith(".experimental")
+    private val modKeys by lazy {
+        if (experimental) listOf("safe","scene","windows","camera") else listOf("safe","scene","windows")
+    }
     private companion object {
         const val PICK_GAME = 1
         const val PICK_PARENT = 2
@@ -268,7 +271,7 @@ class WinterActivity : Activity() {
             put("sh", JSONObject().put("total", shaders.first).put("ready", shaders.second))
             put("ctl", JSONObject().put("pad", live.padEnabled).put("gyro", live.gyro).put("buzz", live.rumble).put("battery", live.batterySaver))
             put("mods", JSONObject().apply {
-                for (key in listOf("safe","scene","windows"))
+                for (key in modKeys)
                     put(key,prefs.getBoolean("mods.$key",false))
                 put("backups",JSONArray(snapshots.map { it.name }))
                 put("busy",preparingMods)
@@ -394,7 +397,7 @@ class WinterActivity : Activity() {
     private fun act(name: String, v: Any?) {
         if (preparingMods && name !in listOf("ready","quit")) return
         when (name) {
-            "mod" -> if (v is String && v in listOf("safe","scene","windows") && idle()) {
+            "mod" -> if (v is String && v in modKeys && idle()) {
                 val key = "mods.$v"
                 prefs.edit().putBoolean(key,!prefs.getBoolean(key,false)).apply()
                 push()
@@ -517,7 +520,8 @@ class WinterActivity : Activity() {
         if (!f.main.appDir.isDirectory) { look(); return }
         val launch = Winter.startIntent(this, e, f, part)
         val mask = (if (prefs.getBoolean("mods.scene",false)) 1 else 0) or
-            (if (prefs.getBoolean("mods.windows",false)) 2 else 0)
+            (if (prefs.getBoolean("mods.windows",false)) 2 else 0) or
+            (if (experimental && prefs.getBoolean("mods.camera",false)) 4 else 0)
         if (mask == 0 || part != "survival" || prefs.getBoolean("mods.safe",false)) {
             beginGame(launch)
             return
@@ -537,8 +541,11 @@ class WinterActivity : Activity() {
                 if (!isDestroyed && !isFinishing) {
                     push()
                     if (failure != null) toast("Backup failed. Launch cancelled.","Ошибка копирования. Запуск отменён.")
-                    else if (entry?.id == e.id && hasWindowFocus() && idle())
+                    else if (entry?.id == e.id && hasWindowFocus() && idle()) {
+                        // One Survival launch only, even if a driver crashes during the test.
+                        if ((mask and 4) != 0) prefs.edit().remove("mods.camera").apply()
                         beginGame(launch.putExtra("winter.mods",mask))
+                    }
                 }
             }
         }
