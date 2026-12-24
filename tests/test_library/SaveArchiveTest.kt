@@ -135,6 +135,15 @@ fun backupTests(work: File) {
     for (i in 0 until 5) SaveArchive.backup(home, dir, INFO, Date(1_700_000_000_000L + i * 1000L))
     val list = SaveArchive.backups(dir)
     eq("3 backups kept", list.size, 3)
+    val manual = SaveArchive.manualDir(dir)
+    repeat(5) { SaveArchive.backup(home, manual, INFO, Date(1_800_000_000_000L + it * 1000L)) }
+    eq("manual rotation", SaveArchive.backups(manual).size, SaveArchive.KEEP_BACKUPS)
+    eq("import backups untouched", SaveArchive.backups(dir), list)
+    val restore = File(work, "restore_manual")
+    SaveArchive.backups(manual).first().inputStream().use { SaveArchive.unpack(it, restore) }
+    eq("manual archive imports", File(restore, "Documents/s.sav").readText(), "1")
+    val blocked = File(work, "blocked").apply { writeText("not a directory") }
+    check("backup failure propagates", runCatching { SaveArchive.backup(home, blocked, INFO) }.isFailure)
     check("newest first", list.map { it.name } == list.map { it.name }.sortedDescending())
 }
 

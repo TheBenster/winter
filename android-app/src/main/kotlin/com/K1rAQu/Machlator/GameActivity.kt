@@ -35,6 +35,9 @@ import kotlin.math.abs
 /** The game's screen: its picture, the frame counter, the touch controller, and the run of the game itself. */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     companion object {
+        // UI thread only. A recreated activity must not start a second writer.
+        private var backupRunning = false
+
         // Process-wide (the game runs in the ":game" process): Android may destroy and recreate this
         // activity while it is in the background; the new instance must reattach to the running game
         // instead of starting a second nativeRunGame in the same process.
@@ -154,6 +157,40 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var meters: GameMeters
     private lateinit var saveButton: android.widget.Button
     private var saveUnsupported = false
+    private var savePending = false
+
+    private fun backUpAndSave() {
+        if (backupRunning || !resumed || !hasWindowFocus() || quitStarted || gameReturned) return
+        backupRunning = true
+        savePending = true
+        saveButton.visibility = View.GONE
+        hud.say(tr("Backing up saves…", "Копирование сохранений…"))
+        val game = GameLibrary.current
+        Thread({
+            val failure = runCatching {
+                val entry = checkNotNull(game) { tr("No active game", "Игра не выбрана") }
+                val info = SaveArchive.Info(entry.id, entry.name, entry.version,
+                    packageManager.getPackageInfo(packageName, 0).versionName ?: "?")
+                SaveArchive.backup(GameLibrary.savesDir(this, entry.id),
+                    SaveArchive.manualDir(Winter.backupDir(this, entry.id)), info)
+            }.exceptionOrNull()
+            ui.post {
+                backupRunning = false
+                val pending = savePending
+                savePending = false
+                if (isDestroyed || isFinishing || gameReturned || quitStarted) return@post
+                if (failure != null) {
+                    val reason = failure.message ?: failure.javaClass.simpleName
+                    hud.say(tr("Not saved. Backup failed: $reason", "Игра не сохранена. Ошибка копирования: $reason"), ms = 6000L)
+                    return@post
+                }
+                // request() starts the native 1.5 second deadline and checks that the panel is still ready.
+                if (!pending || !resumed || !hasWindowFocus() || !MachlatorJni.nativeRequestPauseSave())
+                    hud.say(tr("Save unavailable", "Сохранение недоступно"))
+            }
+        }, "winter-save-backup").start()
+    }
+
     private lateinit var pad: PadView
     private lateinit var gyroAim: GyroAim
     private lateinit var power: PowerPolicy
@@ -208,11 +245,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             visibility = View.GONE
             setTextColor(Color.WHITE)
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(35,51,64))
-            setOnClickListener {
-                visibility = View.GONE
-                if (resumed && !quitStarted && !gameReturned && !MachlatorJni.nativeRequestPauseSave())
-                    hud.say(tr("Save unavailable", "Сохранение недоступно"))
-            }
+            setOnClickListener { backUpAndSave() }
         }
         root.addView(saveButton, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -414,7 +447,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             updateLoading(perfStats[1])
             if (!saveUnsupported && perfStats[1] > 0 && !quitStarted) {
                 val status = MachlatorJni.nativePauseSaveStatus(resumed && hasWindowFocus())
-                saveButton.visibility = if (status == 1 && resumed) View.VISIBLE else View.GONE
+                if (status != 1) savePending = false
+                saveButton.visibility = if (status == 1 && resumed && !backupRunning) View.VISIBLE else View.GONE
                 when (status) {
                     3 -> {
                         saveUnsupported = true
@@ -606,6 +640,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         pad.reset()
         if (launched) controller.reset()
         saveButton.visibility = View.GONE
+        savePending = false
         resumed = false
         applyGameFocus()
         applyGyro()

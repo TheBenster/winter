@@ -318,15 +318,21 @@ object SaveArchive {
         return movedIn.size
     }
 
+    // backups() only rotates direct children, so manual saves cannot evict pre-import archives.
+    fun manualDir(backupDir: File) = File(backupDir, "manual")
+
     /** Writes a backup of [home]'s saves into [dir] as saves_<stamp>.zip and keeps the newest [KEEP_BACKUPS]. */
     fun backup(home: File, dir: File, info: Info, now: Date = Date()): File? {
         if (collect(home).isEmpty()) return null
         dir.mkdirs()
         val f = File(dir, "saves_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(now) + ".zip")
         val tmp = File(dir, f.name + ".part")
-        tmp.outputStream().use { export(home, it, info, now) }
-        // Null means "there was nothing to back up": a backup that could not be kept stops the import instead.
-        if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException("the backup of the current saves could not be written") }
+        try {
+            tmp.outputStream().use { export(home, it, info, now) }
+            if (!tmp.renameTo(f)) throw java.io.IOException("the backup of the current saves could not be written")
+        } finally {
+            tmp.delete()
+        }
         backups(dir).drop(KEEP_BACKUPS).forEach { it.delete() }
         return f
     }

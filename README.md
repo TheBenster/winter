@@ -54,7 +54,11 @@ swipe vertically to scroll. Return to PAD for controller-only screens.
 
 Back up your existing saves under More → Export before testing. Open the in-game pause
 menu with Esc or controller Start. If Winter recognizes an active gameplay scene and
-an enabled pause panel, a Save Game overlay appears at bottom right. It resumes play
+an enabled pause panel, a Save Game overlay appears at bottom right. Stay paused while
+Winter backs up existing saves. A backup error cancels the request. Winter keeps the last
+three manual backups in the private game folder under `data/save_backups/manual/`,
+separate from pre-import backups. The launcher cannot browse these yet. Keep an external
+export before uninstalling or clearing data. After backup, Save Game resumes play
 and requests the game's normal save, which can overwrite your current checkpoint.
 Wait for the game's confirmation before quitting. A request alone does not confirm a write.
 If unavailable, use normal autosaves. More → Share log contains WinterSave diagnostics.
