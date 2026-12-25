@@ -239,7 +239,7 @@ ${link('lic', T.lic, () => { lic = { names: S.licences, on: 0, text: '' }; go('l
       `<h2>${m.busy ? t('Backing up…','Копирование…') : locked ? t('Close the game first','Закройте игру') : m.safe ? t('Safe Mode on','Безопасный режим') : t('Survival only','Только выживание')}</h2>
       ${S.experimental ? `<h2>Seamless Interiors</h2>
       <p class="warn">${t('Progress in this mode ends when you quit.','Прогресс в этом режиме теряется при выходе.')}</p>
-      <p class="pale">${t('Walk up to a Mystery Lake cabin and tap Enter cabin. Use Leave cabin to go back outside. One cabin per launch.','У двери дома у Загадочного озера нажмите «Войти в дом». Для выхода нажмите «Выйти из дома». Один дом на запуск.')}</p>
+      <p class="pale">${t('Outdoors in Mystery Lake, tap Travel to cabin, then Enter cabin. Tap Leave cabin to go outside and Return to go back. One cabin per launch.','На улице у Загадочного озера нажмите «К дому», затем «Войти в дом». После выхода нажмите «Вернуться». Один дом на запуск.')}</p>
       <span class="soft">${t('Original mod by karsontr13','Автор мода — karsontr13')}</span>` : ''}
       <p class="soft">${t('Winter keeps three backups before modded launches.','Winter хранит три копии перед запуском с модами.')}</p>`)];
   },

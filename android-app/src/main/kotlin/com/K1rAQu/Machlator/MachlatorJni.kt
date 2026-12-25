@@ -6,7 +6,7 @@ import android.view.Surface
 /** The runtime (libmachlator.so): what the launcher calls in it, and what it calls here by name (vibrate, openUrl, launchApp). */
 object MachlatorJni {
     @JvmStatic external fun nativeEnableMods(mask: Int)
-    @JvmStatic external fun nativeCabinAction(pressed: Boolean): Int
+    @JvmStatic external fun nativeCabinAction(command: Int): Int
     @JvmStatic external fun nativeModMessage(): String?
     @JvmStatic external fun nativePauseSaveStatus(active: Boolean): Int
     @JvmStatic external fun nativeRequestPauseSave(): Boolean

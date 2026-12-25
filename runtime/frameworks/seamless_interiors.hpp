@@ -4,11 +4,16 @@
 namespace machlator::frameworks::cabins {
 // Only integers cross the UI boundary. Unity objects stay on the game thread.
 // Include the door index in the request so a stale tap can't open a different room.
-enum Action { Hidden=0, Leave=1, Loading=2, Enter=10 };
+enum Action { Hidden=0, Leave=1, Loading=2, Travel=3, Return=4, Enter=10, CanReturn=256 };
 inline std::atomic<int> prompt{Hidden}, tap{Hidden};
-inline int action(bool pressed) {
+inline int action(int command) {
     int offered=prompt.load();
-    if (pressed && (offered==Leave || offered>=Enter)) tap.store(offered);
+    int primary=offered & ~CanReturn;
+    if ((command==Return && (offered & CanReturn)) ||
+        (command==primary && (primary==Leave || primary==Travel || primary>=Enter))) {
+        int empty=Hidden;
+        tap.compare_exchange_strong(empty,command);
+    }
     return offered;
 }
 
@@ -23,6 +28,83 @@ struct Session : Bridge {
     bool readyRoom=false, announced=false, bound=false, enteredSpace=false;
     Vec returnPoint{};
     Rotation returnFacing{};
+    // This bookmark is independent of the door's exterior return point. Keep
+    // it across entry/exit, but never across a region change or a new launch.
+    bool hasBookmark=false;
+    Vec bookmark{}, arrival{};
+    Rotation bookmarkFacing{};
+    int64_t watchUntil=0;
+    const char* roomFailure=nullptr;
+
+    bool hit(Vec origin, Vec direction, float length) {
+        int layers=-5; // Physics.DefaultRaycastLayers
+        if (groundRay) {
+            int ignoreTriggers=1; // QueryTriggerInteraction.Ignore
+            return value<U8>(groundRay,nullptr,{&origin,&direction,&length,&layers,&ignoreTriggers});
+        }
+        if (layerRay) return value<U8>(layerRay,nullptr,{&origin,&direction,&length,&layers});
+        return raycast && value<U8>(raycast,nullptr,{&origin,&direction,&length});
+    }
+    bool landingPoint(const Cabin& c, Vec& result) {
+        // Try the approach first, then the mod's authored exterior spawn.
+        // Boolean raycasts avoid assumptions about the layout of RaycastHit.
+        Vec outward=forward(face(c.leave-c.origin));
+        Vec down{0,-1,0}, up{0,1,0};
+        call(synchronize);
+        for (float distance : {1.6f,0.8f,0.f}) {
+            Vec origin=c.leave+outward*distance+up*0.65f;
+            float lo=0, hi=2.5f;
+            if (!hit(origin,down,hi)) continue;
+            for (int i=0;i<6;++i) {
+                float mid=(lo+hi)*0.5f;
+                if (hit(origin,down,mid)) hi=mid;
+                else lo=mid;
+            }
+            Vec candidate=origin+down*lo+up*0.18f;
+            if (nearDoor(candidate)!=&c || hit(candidate,up,1.8f)) continue;
+            // Verify support on both sides of the player to avoid step edges.
+            Vec side=right(outward)*0.24f;
+            if (!hit(candidate+side,down,0.6f) || !hit(candidate-side,down,0.6f)) continue;
+            result=candidate;
+            return !failure;
+        }
+        return false;
+    }
+    std::string travel(Vec p,P tr,int64_t now) {
+        const Cabin& dest=chosen ? *chosen : lakeCabinD;
+        if (!groundRay && !layerRay && !raycast) return "Cabin travel unavailable: ground check missing";
+        Vec landing;
+        if (!landingPoint(dest,landing)) {
+            MLR_LOGW("WinterMods","SI: travel cancelled at %s (%s)",dest.id,
+                     failure ? failure : "no safe ground");
+            failure=nullptr;
+            return "No clear landing by the cabin. Try again after the lake loads.";
+        }
+        Rotation facing=value<Rotation>(rotation,tr);
+        if (failure || !move(landing,face(dest.origin-landing))) {
+            failure=nullptr;
+            return "Cabin travel unavailable";
+        }
+        bookmark=p;
+        bookmarkFacing=facing;
+        hasBookmark=true;
+        arrival=landing;
+        watchUntil=now+3000;
+        prompt=Hidden;
+        MLR_LOGI("WinterMods","SI: travelled to %s exterior",dest.id);
+        return std::string("Arrived outside ")+dest.scene;
+    }
+    std::string goBack(bool rescue) {
+        if (!move(bookmark,bookmarkFacing)) {
+            failure=nullptr;
+            watchUntil=0;
+            return "Could not return. Try Return again.";
+        }
+        hasBookmark=false;
+        watchUntil=0;
+        prompt=Hidden;
+        return rescue ? "Landing failed. Returned to start." : "Returned to start";
+    }
 
     void releaseOperation() {
         drop(key); drop(operation);
@@ -123,10 +205,9 @@ struct Session : Bridge {
     bool land(Vec playerPos) {
         if (nearDoor(playerPos)!=chosen) return fail("moved away from door");
         Vec spawn=chosen->enter+lift;
-        if (raycast) {
+        if (groundRay || layerRay || raycast) {
             Vec origin=spawn+Vec{0,0.4f,0}, down{0,-1,0};
-            float length=3.5f;
-            if (!value<U8>(raycast,nullptr,{&origin,&down,&length})) return fail("no floor at entrance");
+            if (!hit(origin,down,3.5f)) return fail("no floor at entrance");
         }
         if (!readyRoom) window.locate(*chosen,get(room));
         readyRoom=true;
@@ -158,6 +239,11 @@ struct Session : Bridge {
         }
         if (stillInRegion) restoreLighting();
         else { drop(maps); drop(probes); }
+        if (stillInRegion && hasBookmark) {
+            failure=nullptr;
+            goBack(false);
+        }
+        hasBookmark=false;
         releaseOperation();
         if (bound) window.close();
         if (P obj=get(room); valid(obj)) call(setActive,obj,{&off});
@@ -171,6 +257,8 @@ struct Session : Bridge {
         next=now+(stage==Inside ? 65 : stage==Outside ? 250 : 100);
         if (!region) {
             prompt=Hidden; tap=Hidden;
+            hasBookmark=false;
+            watchUntil=0;
             if (chosen) return finish(false);
             if (!announced) { announced=true; return "Seamless Interiors: temporary save copy. Visit Mystery Lake."; }
             return {};
@@ -178,8 +266,13 @@ struct Session : Bridge {
         if (!bound) {
             if (!resolve(symbols)) return finish(true);
             bound=true;
-            window.prepare(*this);
-            return "Seamless Interiors: look for Enter cabin near a lake cabin door";
+            if (resolveRoom(symbols)) window.prepare(*this);
+            else {
+                roomFailure=failure;
+                failure=nullptr;
+                MLR_LOGW("WinterMods","SI: outdoor travel only: %s",roomFailure);
+            }
+            return "Seamless Interiors: tap Travel to cabin or walk to a door";
         }
         int request=tap.exchange(Hidden);
         if (stage==BringingIn) {
@@ -226,9 +319,14 @@ struct Session : Bridge {
             return window.glass.empty() ? "Cabin active. No live panes found." : "Cabin · Mystery Lake";
         }
         const Cabin* door=nearDoor(p);
-        int actionId=door && (!chosen || chosen==door) ? Enter+int(door-lake) : Hidden;
-        prompt=actionId;
+        if (hasBookmark && now<watchUntil && p.y<arrival.y-1.8f) return goBack(true);
+        if (hasBookmark && request==Return) return goBack(false);
+        int actionId=door && (!chosen || chosen==door) ? Enter+int(door-lake) : (hasBookmark ? Hidden : Travel);
+        prompt=actionId | (hasBookmark ? CanReturn : 0);
         if (!actionId || request!=actionId) return {};
+        if (actionId==Travel) return travel(p,tr,now);
+        if (roomFailure) return std::string("Cabin entry unavailable: ")+roomFailure;
+        watchUntil=0;
         chosen=door;
         returnPoint=p;
         returnFacing=face(p-door->origin);

@@ -14,7 +14,7 @@ struct Bridge : camera_test::Camera {
     P player{}, manager{}, teleport{}, pos{}, rotation{}, place{}, goTransform{}, getName{},
       getComponent{}, children{}, arrayItem{}, getScene{}, loaded{}, roots{}, loadScene{},
       stateDone{}, stateStatus{}, sceneResult{}, resultScene{}, getMaps{}, putMaps{}, getProbes{}, putProbes{}, synchronize{},
-      raycast{}, rendererType{}, bounds{}, material{}, rendererEnabled{}, objectOf{},
+      raycast{}, layerRay{}, groundRay{}, rendererType{}, bounds{}, material{}, rendererEnabled{}, objectOf{},
       indoorType{}, indoorEnter{}, indoorExit{}, colliderType{}, playerObject{};
     const char* (*class_name)(P){};
     uintptr_t (*array_length)(P){};
@@ -70,10 +70,6 @@ struct Bridge : camera_test::Camera {
     }
     bool resolve(loader::SymbolResolver& symbols) {
         if (!bind(symbols)) return false;
-#define EXPORT(slot,name) slot=reinterpret_cast<decltype(slot)>(symbols.resolve("","_il2cpp_" #name,true)); if (!slot) return fail(#name)
-        EXPORT(class_name,class_get_name);
-        EXPORT(array_length,array_length);
-#undef EXPORT
         size_t count=0;
         P* all=api.domain_get_assemblies(api.domain_get(),&count);
         for (size_t i=0; all && i<count; ++i) {
@@ -89,15 +85,31 @@ struct Bridge : camera_test::Camera {
         }
         if (!core || !sys || !game) return fail("game assemblies");
         P tr=unity("Transform"), v=unity("Vector3"), q=unity("Quaternion"), none=systemType("Void"),
-          gm=gameClass("GameManager"), pm=gameClass("PlayerManager"), sm=sceneClass("SceneManager"),
-          scene=sceneClass("Scene"), str=systemType("String"), flag=systemType("Boolean"),
-          type=systemType("Type"), phys=physicsClass("Physics"), lm=unity("LightmapSettings");
+          gm=gameClass("GameManager"), pm=gameClass("PlayerManager"), phys=physicsClass("Physics"),
+          flag=systemType("Boolean"), real=systemType("Single");
 #define REQUIRED(slot,owner,name,...) if (!(slot=method(owner,name,__VA_ARGS__))) return fail(name)
         REQUIRED(player,gm,"GetPlayerTransform",true,tr);
         REQUIRED(manager,gm,"GetPlayerManagerComponent",true,pm);
         REQUIRED(teleport,pm,"TeleportPlayer",false,none,{v,q});
         REQUIRED(pos,tr,"get_position",false,v);
         REQUIRED(rotation,tr,"get_rotation",false,q);
+        synchronize=method(phys,"SyncTransforms",true,none);
+        raycast=method(phys,"Raycast",true,flag,{v,v,real});
+        layerRay=method(phys,"Raycast",true,flag,{v,v,real,systemType("Int32")});
+        groundRay=method(phys,"Raycast",true,flag,{v,v,real,systemType("Int32"),physicsClass("QueryTriggerInteraction")});
+        MLR_LOGI("WinterMods","SI: outdoor travel, Physics.Raycast arity %d",groundRay?5:layerRay?4:raycast?3:0);
+        return true;
+    }
+
+    // A stripped room loader should not prevent outdoor travel or the trip back.
+    bool resolveRoom(loader::SymbolResolver& symbols) {
+#define EXPORT(slot,name) slot=reinterpret_cast<decltype(slot)>(symbols.resolve("","_il2cpp_" #name,true)); if (!slot) return fail(#name)
+        EXPORT(class_name,class_get_name);
+        EXPORT(array_length,array_length);
+#undef EXPORT
+        P tr=unity("Transform"), v=unity("Vector3"), q=unity("Quaternion"), none=systemType("Void"),
+          gm=gameClass("GameManager"), sm=sceneClass("SceneManager"), scene=sceneClass("Scene"),
+          str=systemType("String"), flag=systemType("Boolean"), type=systemType("Type"), lm=unity("LightmapSettings");
         REQUIRED(place,tr,"SetPositionAndRotation",false,none,{v,q});
         REQUIRED(goTransform,go,"get_transform",false,tr);
         REQUIRED(getName,unity("Object"),"get_name",false,str);
@@ -108,8 +120,6 @@ struct Bridge : camera_test::Camera {
         if (!roots) return fail("Scene.GetRootGameObjects");
         if (!findLoad()) return false;
         if (!getScene && !(resultScene && stateDone)) return fail("scene lookup");
-        synchronize=method(phys,"SyncTransforms",true,none);
-        raycast=method(phys,"Raycast",true,flag,{v,v,systemType("Single")});
         getMaps=arrayMethod(lm,"get_lightmaps",true);
         if (getMaps) putMaps=method(lm,"set_lightmaps",true,none,{api.class_from_type(api.method_get_return_type(getMaps))});
         getProbes=method(lm,"get_lightProbes",true,unity("LightProbes"));
@@ -128,7 +138,7 @@ struct Bridge : camera_test::Camera {
         playerObject=method(gm,"GetPlayerObject",true,go);
 #undef REQUIRED
         MLR_LOGI("WinterMods","SI: additive load %d args, roots ready, lightmaps %d, raycast %d, renderers %d",
-                 loadWithRelease?5:4,int(getMaps&&putMaps),int(raycast!=nullptr),int(children!=nullptr));
+                 loadWithRelease?5:4,int(getMaps&&putMaps),int(groundRay||layerRay||raycast),int(children!=nullptr));
         return true;
     }
     void drop(Handle& h) { if (h) gchandle_free(h); h=0; }

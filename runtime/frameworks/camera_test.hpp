@@ -135,8 +135,8 @@ struct Camera {
     P call(P m, P self = nullptr, std::initializer_list<P> args = {}) {
         if (failure || !m) return nullptr;
         P error = nullptr;
-        P values[4]{};
-        if (args.size() > 4) { fail("arguments"); return nullptr; }
+        P values[5]{};
+        if (args.size() > 5) { fail("arguments"); return nullptr; }
         unsigned i = 0;
         for (P p : args) values[i++] = p;
         P result = api.runtime_invoke(m,self,args.size() ? values : nullptr,&error);

@@ -19,8 +19,9 @@ int player, manager, cabin, child, operation, array;
 int holds, loads, moves, attached;
 uint8_t yes=1, no=0;
 float scale=1;
-bool active, floorSafe, complete;
+bool active, floorSafe, complete, blocked;
 Vec position;
+Rotation facing;
 std::string label;
 P invoke(P m,P self,P* args,P*) {
     if (m==s->timeScale) return &scale;
@@ -28,6 +29,7 @@ P invoke(P m,P self,P* args,P*) {
     if (m==s->manager) return &manager;
     if (m==s->alive) return &yes;
     if (m==s->pos) return &position;
+    if (m==s->rotation) return &facing;
     if (m==s->goCtor) { assert(self==&cabin); return nullptr; }
     if (m==s->setActive) {
         assert(self==&cabin);
@@ -48,10 +50,20 @@ P invoke(P m,P self,P* args,P*) {
         ++attached;
     } else if (m==s->place) {
         assert(self==&cabin && static_cast<Vec*>(args[0])->y>100);
-    } else if (m==s->raycast) return floorSafe ? &yes : &no;
-    else if (m==s->teleport) {
-        assert(active && self==&manager && attached==3);
+    } else if (m==s->raycast || m==s->layerRay || m==s->groundRay) {
+        if (m==s->layerRay) assert(*static_cast<int*>(args[3])==-5);
+        if (m==s->groundRay) {
+            assert(*static_cast<int*>(args[3])==-5 && *static_cast<int*>(args[4])==1);
+        }
+        if (active) return floorSafe ? &yes : &no;
+        Vec origin=*static_cast<Vec*>(args[0]), dir=*static_cast<Vec*>(args[1]);
+        if (dir.y>0) return blocked ? &yes : &no;
+        float ground=lakeCabinD.leave.y, length=*static_cast<float*>(args[2]);
+        return floorSafe && origin.y>=ground && origin.y-length<=ground ? &yes : &no;
+    } else if (m==s->teleport) {
+        assert(self==&manager && (!active || attached==3));
         position=*static_cast<Vec*>(args[0]);
+        facing=*static_cast<Rotation*>(args[1]);
         ++moves;
     } else assert(false);
     return nullptr;
@@ -67,12 +79,12 @@ void bind(Session& t) {
     t.gchandle_free=[](H){--holds;};
     t.string_new=[](const char* text)->P{label=text;return &label;};
     t.array_length=[](P)->uintptr_t{return 1;};
-    for (auto* m : {&t.timeScale,&t.player,&t.manager,&t.alive,&t.pos,&t.goCtor,&t.setActive,
+    for (auto* m : {&t.timeScale,&t.player,&t.manager,&t.alive,&t.pos,&t.rotation,&t.goCtor,&t.setActive,
                     &t.getScene,&t.loaded,&t.loadScene,&t.stateDone,&t.roots,&t.arrayItem,
                     &t.goTransform,&t.setParent,&t.place,&t.raycast,&t.teleport}) *m=m;
     position=lake[6].leave;
     assert(!holds);
-    active=false;
+    active=blocked=false;
     loads=moves=attached=0;
     floorSafe=complete=true;
     prompt=Hidden; tap=Hidden;
@@ -84,17 +96,17 @@ void run(int scenario) {
     int now=0;
     auto step=[&](bool region=true){now+=500; return session.step(now,region,true,symbols);};
     step(false);
-    assert(action(true)==Hidden);
+    assert(action(Enter+6)==Hidden);
     step();
-    assert(action(true)==Enter+6);
+    assert(action(Enter+6)==Enter+6);
     position=lake[0].leave;
     step(); // stale tap near a different building
     assert(!loads);
     position=lake[6].leave;
     step();
-    action(true);
+    action(Enter+6);
     step();
-    assert(loads==1 && action(true)==Loading && !moves);
+    assert(loads==1 && action(Enter+6)==Loading && !moves);
     if (scenario==1) {
         complete=false;
         step();
@@ -106,10 +118,10 @@ void run(int scenario) {
         if (scenario==2) floorSafe=false;
         step();
         if (scenario==0) {
-            assert(moves==1 && position.y>100 && action(true)==Leave);
+            assert(moves==1 && position.y>100 && action(Leave)==Leave);
             step();
             assert(moves==2 && position.y<30 && !active);
-            step(); action(true); step(); step();
+            step(); action(Enter+6); step(); step();
             assert(loads==3 && moves==3 && position.y>100);
             position.y-=10; // automatic return if the floor fails
             step();
@@ -119,6 +131,78 @@ void run(int scenario) {
     }
     assert(session.stage==Session::Finished && !active && holds==0 && prompt==Hidden);
     if (scenario) assert(!moves);
+}
+void travelTests() {
+    machlator::loader::SymbolResolver symbols;
+    Session session;
+    bind(session);
+    int now=0;
+    auto step=[&](bool region=true,bool focus=true){ now+=500; return session.step(now,region,focus,symbols); };
+    Vec start=position={1000,30,100};
+    Rotation initial=facing=yaw(0.75f);
+    step(false);
+    assert(action(Travel)==Hidden);
+    step();
+    assert(action(Travel)==Travel);
+    step(true,false); // lose focus while a tap is pending
+    step();
+    assert(!moves && action(Travel)==Travel);
+    position=lake[1].leave;
+    step(); // travel tap is stale by the time the game receives it
+    assert(!moves && !loads && prompt==Enter+1);
+    position=start;
+    step();
+    floorSafe=false;
+    action(Travel); step();
+    assert(!moves && !session.hasBookmark);
+    floorSafe=true;
+    blocked=true;
+    action(Travel); step();
+    assert(!moves && !session.hasBookmark);
+    blocked=false;
+    action(Travel); step();
+    assert(moves==1 && nearDoor(position)==&lakeCabinD);
+    position.y-=3;
+    step(); // failed landing
+    assert(moves==2 && dot(position-start,position-start)==0 && !session.hasBookmark);
+    session.groundRay=&session.groundRay;
+    step(); action(Travel); step(); step();
+    assert(nearDoor(position)==&lakeCabinD && position.y>lakeCabinD.leave.y);
+    assert(action(Travel)==((Enter+6)|CanReturn) && tap==Hidden);
+    action(Enter+6); step();
+    for (int i=0;i<4;++i) step();
+    assert(active && action(Return)==Leave && tap==Hidden);
+    action(Leave); step(); step();
+    assert(!active && nearDoor(position)==&lakeCabinD);
+    position.x+=10;
+    step();
+    assert(action(Return)==CanReturn);
+    step();
+    assert(moves==6 && !session.hasBookmark && dot(position-start,position-start)==0);
+    assert(initial.y==facing.y && initial.w==facing.w);
+    step(); action(Travel); step();
+    assert(session.hasBookmark);
+    step(false);
+    assert(moves==7 && !session.hasBookmark && prompt==Hidden && !holds);
+}
+void travelWithoutRoomLoader() {
+    machlator::loader::SymbolResolver symbols;
+    Session session;
+    bind(session);
+    session.roomFailure="Addressables";
+    session.raycast=nullptr;
+    position={1000,30,100};
+    int now=0;
+    auto step=[&](){ now+=500; return session.step(now,true,true,symbols); };
+    step(); action(Travel);
+    assert(step().find("ground check missing")!=std::string::npos && !moves);
+    session.layerRay=&session.layerRay;
+    action(Travel); step(); step();
+    assert(moves==1 && nearDoor(position)==&lakeCabinD);
+    action(Enter+6);
+    assert(step().find("Addressables")!=std::string::npos && !loads);
+    action(Return); step();
+    assert(moves==2 && !session.hasBookmark && position.x==1000);
 }
 }
 
@@ -141,5 +225,7 @@ int main() {
         assert(!project(pane,pane.center+n,lens,nearClip));
     }
     run(0); run(1); run(2);
-    std::cout<<"Cabin entry, exit, projection and failure tests passed\n";
+    travelTests();
+    travelWithoutRoomLoader();
+    std::cout<<"Cabin travel, return, entry, exit, projection and failure tests passed\n";
 }

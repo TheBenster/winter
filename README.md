@@ -15,8 +15,9 @@ and repairs. Experimental defaults to `Games/Winter Experimental` for new downlo
 
 **[Seamless Interiors](mods/README.md#seamless-interiors)** is an experimental native adaptation of
 [karsontr13’s mod](https://github.com/karsontr13/TLD-Seamless-Interiors). Enable it in
-**More → Mods**. In Survival, approach a lake cabin door in Mystery Lake and tap **Enter cabin**.
-Use **Leave cabin** to return. One cabin is available per launch.
+**More → Mods**. Outdoors in Mystery Lake, tap **Travel to cabin** or walk to a lake cabin.
+Tap **Enter cabin**, then **Leave cabin** to step outside. **Return** takes you back to the spot
+where you tapped Travel. One cabin is available per launch.
 **This mode uses a temporary save copy. Progress ends when you quit.**
 
 ## English

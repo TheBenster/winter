@@ -24,10 +24,13 @@ The game supplies the scene files at runtime.
 
 1. Leave Safe Mode off and enable **Seamless Interiors**. No diagnostic switches are needed.
 2. Launch Survival and load an outdoor Mystery Lake save. If you start inside, leave normally.
-3. Go to a lakeside cabin door. Use **Enter cabin** at the top of the screen. The regular
+3. Tap **Travel to cabin** at the top of the screen to go to LakeCabinD. If you already
+   visited a different cabin this session, travel goes there. Travel is available outdoors in
+   Mystery Lake. It checks for ground and overhead clearance before moving you.
+4. If you are already at a supported cabin, you can skip travel. Use **Enter cabin**. The regular
    game interaction still requests a vanilla scene transition. Stay by the door while it opens.
-4. Look at a window. Use **Leave cabin** at any time to return to the spot where you entered.
-   You can return to the same cabin in this session.
+5. Use **Leave cabin** to step outside. Tap **Return** to go back to the location where
+   you tapped Travel. Leaving the region or ending the session clears that location.
 
 **Your progress in this mode ends when you quit.** Winter creates a separate HOME from
 the pre-launch backup. Manual save is hidden and game autosaves remain in the copy.

@@ -40,6 +40,7 @@ inline constexpr Cabin lake[] = {
     {"LakeCabinB_1","LakeCabinB",{1466.763f,20.0836f,-45.2958f},{1469.62f,21.8336f,-45.2959f},{1469.903f,21.2886f,-44.5908f},270},
     {"LakeCabinD_1","LakeCabinD",{1452.142f,20.3068f,-48.6879f},{1452.271f,22.0907f,-50.4605f},{1452.652f,21.2856f,-51.0189f},270}
 };
+inline constexpr const Cabin& lakeCabinD=lake[6];
 inline const Cabin* nearDoor(Vec p) {
     const Cabin* closest = nullptr;
     float limit = 3.5f*3.5f;

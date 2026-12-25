@@ -158,19 +158,34 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var saveButton: android.widget.Button
     private var modsStarted = false
     private var doorButton: android.widget.Button? = null
+    private var returnButton: android.widget.Button? = null
     private var doorState = 0
+
+    private fun cabinButton(command: () -> Int) = android.widget.Button(this).apply {
+        visibility = View.GONE
+        setTextColor(Color.WHITE)
+        backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(35,51,64))
+        setOnClickListener {
+            if (resumed && hasWindowFocus() && !quitStarted && !gameReturned)
+                MachlatorJni.nativeCabinAction(command())
+        }
+    }
 
     private fun updateDoor() {
         val button = doorButton ?: return
         val state = if (resumed && hasWindowFocus() && !quitStarted && !gameReturned)
-            MachlatorJni.nativeCabinAction(false) else 0
+            MachlatorJni.nativeCabinAction(0) else 0
         if (state == doorState) return
         doorState = state
-        button.visibility = if (state == 0) View.GONE else View.VISIBLE
-        button.isEnabled = state != 2
-        button.text = when (state) {
+        // The low byte identifies the primary action and door. Bit 8 offers Return.
+        val primary = state and 255
+        returnButton?.visibility = if ((state and 256) != 0) View.VISIBLE else View.GONE
+        button.visibility = if (primary == 0) View.GONE else View.VISIBLE
+        button.isEnabled = primary != 2
+        button.text = when (primary) {
             1 -> tr("Leave cabin", "Выйти из дома")
             2 -> tr("Opening cabin…", "Открываем дом…")
+            3 -> tr("Travel to cabin", "К дому")
             else -> tr("Enter cabin", "Войти в дом")
         }
     }
@@ -273,15 +288,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         })
 
         if ((intent.getIntExtra("winter.mods",0) and 8) != 0) {
-            doorButton = android.widget.Button(this).apply {
-                visibility = View.GONE
-                setTextColor(Color.WHITE)
-                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(35,51,64))
-                setOnClickListener {
-                    if (resumed && !quitStarted && !gameReturned) MachlatorJni.nativeCabinAction(true)
-                }
+            val actions = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
             }
-            root.addView(doorButton, FrameLayout.LayoutParams(
+            doorButton = cabinButton { doorState and 255 }.also { actions.addView(it) }
+            returnButton = cabinButton { 4 }.also {
+                it.text = tr("Return", "Вернуться")
+                actions.addView(it)
+            }
+            root.addView(actions, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = (12 * resources.displayMetrics.density).toInt()

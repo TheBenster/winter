@@ -97,7 +97,7 @@ int cursor_mode();
 // Android polls after the first frame. 1 ready, 3 unsupported, 4 rejected, 5 invoked.
 int pause_save_status(bool active);
 void enable_winter_mods(unsigned mask);
-int cabin_action(bool pressed);
+int cabin_action(int command);
 std::string take_mod_message();
 bool request_pause_save();
 
