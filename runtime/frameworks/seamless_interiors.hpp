@@ -1,5 +1,6 @@
 #pragma once
 #include "cabin_windows.hpp"
+#include <iterator>
 
 namespace machlator::frameworks::cabins {
 // Only integers cross the UI boundary. Unity objects stay on the game thread.
@@ -23,7 +24,11 @@ struct Session : Bridge {
     Stage stage=Outside;
     const Cabin* chosen=nullptr;
     Handle room{}, trigger{}, key{}, operation{};
-    Handle scenes[3]{};
+    // Survival cabins can open without a DLC01 scene. Do not start a load
+    // that could complete after the room has been moved above the region.
+    static constexpr const char* layerSuffixes[]={"","_SANDBOX"};
+    static constexpr int layerCount=std::size(layerSuffixes);
+    Handle scenes[layerCount]{};
     int layer=0;
     int64_t deadline=0, next=0;
     bool readyRoom=false, announced=false, bound=false, enteredSpace=false;
@@ -111,9 +116,7 @@ struct Session : Bridge {
         drop(key); drop(operation);
     }
     bool requestLayer(int64_t now) {
-        std::string scene=chosen->scene;
-        if (layer==1) scene+="_SANDBOX";
-        if (layer==2) scene+="_DLC01";
+        std::string scene=std::string(chosen->scene)+layerSuffixes[layer];
         MLR_LOGI("WinterMods","SI: checking %s via %s",scene.c_str(),getScene?"SceneManager":"Addressables");
         P label=string_new(scene.c_str());
         if (!hold(key,label)) return false;
@@ -189,7 +192,11 @@ struct Session : Bridge {
         deadline=now+450; // give the physics world a few fixed steps
     }
     void loading(int64_t now) {
-        if (now>deadline) { fail("interior load timeout"); return; }
+        if (now>deadline) {
+            MLR_LOGW("WinterMods","SI: timed out loading %s%s",chosen->scene,layerSuffixes[layer]);
+            fail(layer==0 ? "cabin load timeout" : "Survival layer timeout");
+            return;
+        }
         P data=nullptr;
         bool failed=false;
         if (!getScene) {
@@ -208,7 +215,7 @@ struct Session : Bridge {
         releaseOperation();
         if (failure) return;
         ++layer;
-        if (layer<3) requestLayer(now);
+        if (layer<layerCount) requestLayer(now);
         else stage=Assembling;
     }
     void assemble(int64_t now) {
@@ -225,7 +232,7 @@ struct Session : Bridge {
             P scene=box ? api.object_unbox(box) : nullptr;
             if (!scene || !value<U8>(loaded,scene)) { fail("lost cabin scene"); return; }
         }
-        for (int i=0;i<3;++i) {
+        for (int i=0;i<layerCount;++i) {
             if (!scenes[i]) continue;
             MLR_LOGI("WinterMods","SI: reading roots for layer %d",i);
             P box=get(scenes[i]);

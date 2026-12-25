@@ -38,8 +38,9 @@ The switch clears at launch. The next cabin session replaces the temporary copy.
 Outside this mode, Survival uses its usual saves.
 
 The first cabin you select stays loaded for the visit to LakeRegion. Supported door
-positions are the three LakeCabinA entries and LakeCabinB, D, E and F. The game
-loads the room, sandbox and DLC scenes additively. The room sits 80 metres above its
+positions are the three LakeCabinA entries and LakeCabinB, D, E and F. Winter loads
+the base room and its Survival (`_SANDBOX`) scene alongside the region. It skips the
+optional `_DLC01` scene, so items exclusive to that layer will be absent. The room sits 80 metres above its
 exterior. One camera draws the most central pane in view at up to 15 Hz and 480 × 270.
 The thermal guard stays in effect. No other scene is loaded for the view.
 
