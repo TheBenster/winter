@@ -699,6 +699,11 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeRequestPauseSave(JNIEnv*, jclass) {
     return machlator::frameworks::request_pause_save();
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeCabinAction(JNIEnv*, jclass, jboolean pressed) {
+    return machlator::frameworks::cabin_action(pressed);
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeEnableMods(JNIEnv*, jclass, jint mask) {
     machlator::frameworks::enable_winter_mods(mask);

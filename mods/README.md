@@ -16,6 +16,37 @@ ZIPs. A backup error cancels launch. With no saves there is nothing to back up.
 Select a timestamp on the Mods page to restore through the normal confirmation dialog.
 Export your saves outside the app before testing or uninstalling.
 
+## Seamless Interiors
+
+Winter Experimental has an early native adaptation of
+[Seamless Interiors by karsontr13](https://github.com/karsontr13/TLD-Seamless-Interiors/tree/c3e8eb5).
+The game supplies the scene files at runtime.
+
+1. Leave Safe Mode off and enable **Seamless Interiors**. No diagnostic switches are needed.
+2. Launch Survival and load an outdoor Mystery Lake save. If you start inside, leave normally.
+3. Go to a lakeside cabin door. Use **Enter cabin** at the top of the screen. The regular
+   game interaction still requests a vanilla scene transition. Stay by the door while it opens.
+4. Look at a window. Use **Leave cabin** at any time to return to the spot where you entered.
+   You can return to the same cabin in this session.
+
+**Your progress in this mode ends when you quit.** Winter creates a separate HOME from
+the pre-launch backup. Manual save is hidden and game autosaves remain in the copy.
+The switch clears at launch. The next cabin session replaces the temporary copy.
+Outside this mode, Survival uses its usual saves.
+
+The first cabin you select stays loaded for the visit to LakeRegion. Supported door
+positions are the three LakeCabinA entries and LakeCabinB, D, E and F. The game
+loads the room, sandbox and DLC scenes additively. The room sits 80 metres above its
+exterior. One camera draws the most central pane in view at up to 15 Hz and 480 × 270.
+The thermal guard stays in effect. No other scene is loaded for the view.
+
+This build does not reproduce the desktop mod's save synchronization, environmental
+patches, full glass geometry, or door interception. Lighting, weather, loot, collision
+and window alignment still need checking in the game. If the game lacks an expected
+method, the HUD and the WinterMods log report the failure. An unavailable window
+renderer leaves the room usable with its original glass. After quitting, **More →
+Share log** provides the runtime log.
+
 ## Camera test
 
 In Winter Experimental, leave Safe Mode off and turn on **More → Mods → Camera test**.

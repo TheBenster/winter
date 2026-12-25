@@ -3021,7 +3021,8 @@ bool cf_number_value(const void* obj, CfNumberValue* out) {
     return false;
 }
 
-void enable_winter_mods(unsigned mask) { mods::requested = mask & 7u; }
+void enable_winter_mods(unsigned mask) { mods::requested = mask & ((mask & 8u) ? 11u : 7u); }
+int cabin_action(bool pressed) { return cabins::action(pressed); }
 std::string take_mod_message() {
     std::lock_guard guard(mods::lock);
     std::string result;

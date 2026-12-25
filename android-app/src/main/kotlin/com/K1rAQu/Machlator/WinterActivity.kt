@@ -42,7 +42,7 @@ import kotlin.math.abs
 class WinterActivity : Activity() {
     private val experimental get() = packageName.endsWith(".experimental")
     private val modKeys by lazy {
-        if (experimental) listOf("safe","scene","windows","camera") else listOf("safe","scene","windows")
+        if (experimental) listOf("safe","scene","windows","camera","interiors") else listOf("safe","scene","windows")
     }
     private companion object {
         const val PICK_GAME = 1
@@ -399,7 +399,11 @@ class WinterActivity : Activity() {
         when (name) {
             "mod" -> if (v is String && v in modKeys && idle()) {
                 val key = "mods.$v"
-                prefs.edit().putBoolean(key,!prefs.getBoolean(key,false)).apply()
+                val enabled = !prefs.getBoolean(key,false)
+                prefs.edit().putBoolean(key,enabled).apply {
+                    if (enabled && v == "interiors") remove("mods.camera")
+                    if (enabled && v == "camera") remove("mods.interiors")
+                }.apply()
                 push()
             }
             "restoreMod" -> if (idle()) {
@@ -519,9 +523,10 @@ class WinterActivity : Activity() {
         if (starting) return
         if (!f.main.appDir.isDirectory) { look(); return }
         val launch = Winter.startIntent(this, e, f, part)
+        val cabins = experimental && prefs.getBoolean("mods.interiors",false)
         val mask = (if (prefs.getBoolean("mods.scene",false)) 1 else 0) or
             (if (prefs.getBoolean("mods.windows",false)) 2 else 0) or
-            (if (experimental && prefs.getBoolean("mods.camera",false)) 4 else 0)
+            (if (cabins) 8 else if (experimental && prefs.getBoolean("mods.camera",false)) 4 else 0)
         if (mask == 0 || part != "survival" || prefs.getBoolean("mods.safe",false)) {
             beginGame(launch)
             return
@@ -533,7 +538,11 @@ class WinterActivity : Activity() {
         work.execute {
             val failure = runCatching {
                 val dir = File(Winter.backupDir(this,e.id),"mods")
-                SaveArchive.backup(GameLibrary.savesDir(this,e.id),dir,info)
+                val backup = SaveArchive.backup(GameLibrary.savesDir(this,e.id),dir,info)
+                if (cabins) {
+                    val session = SaveArchive.cabinSession(GameLibrary.dataDir(this,e.id),backup,e.id)
+                    launch.putExtra(GameActivity.EXTRA_DATA_DIR,session.absolutePath)
+                }
                 snapshots = SaveArchive.backups(dir)
             }.exceptionOrNull()
             main.post {
@@ -544,6 +553,7 @@ class WinterActivity : Activity() {
                     else if (entry?.id == e.id && hasWindowFocus() && idle()) {
                         // One Survival launch only, even if a driver crashes during the test.
                         if ((mask and 4) != 0) prefs.edit().remove("mods.camera").apply()
+                        if (cabins) prefs.edit().remove("mods.interiors").apply()
                         beginGame(launch.putExtra("winter.mods",mask))
                     }
                 }

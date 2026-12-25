@@ -13,10 +13,11 @@ and shader caches. Use **Choose folder** to reuse your existing Mac game files, 
 test save. Both apps can access a folder you select. Use separate folders for Steam downloads
 and repairs. Experimental defaults to `Games/Winter Experimental` for new downloads.
 
-This branch is for work on a native port of [Seamless Interiors by karsontr13](https://github.com/karsontr13/TLD-Seamless-Interiors).
-To measure a second view, enable **More → Mods → Camera test** and load Survival outdoors at
-Mystery Lake. [Test instructions](mods/README.md#camera-test) explain the on-screen results.
-Live windows are still in development.
+**[Seamless Interiors](mods/README.md#seamless-interiors)** is an experimental native adaptation of
+[karsontr13’s mod](https://github.com/karsontr13/TLD-Seamless-Interiors). Enable it in
+**More → Mods**. In Survival, approach a lake cabin door in Mystery Lake and tap **Enter cabin**.
+Use **Leave cabin** to return. One cabin is available per launch.
+**This mode uses a temporary save copy. Progress ends when you quit.**
 
 ## English
 
@@ -42,7 +43,7 @@ the part of macOS it needs, and translates Metal to Vulkan.
 ### Mods (experimental)
 
 [More → Mods](mods/README.md) offers two optional native Survival plugins, Safe Mode,
-pre-launch save backups and restoration. MelonLoader and Seamless Interiors are unsupported.
+pre-launch save backups and restoration. The native cabin mode is exclusive to Winter Experimental.
 
 ### Touch controls
 

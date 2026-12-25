@@ -318,6 +318,19 @@ object SaveArchive {
         return movedIn.size
     }
 
+    /** Per-launch copy for additive scenes. Never merge saves from a parked room into the main HOME. */
+    fun cabinSession(dataDir: File, archive: File?, bundle: String): File {
+        val session = File(dataDir, "seamless_session")
+        check(!isSymlink(session))
+        val home = File(session, "home")
+        deleteTree(home)
+        check(!home.exists() && !isSymlink(home))
+        if (archive != null) {
+            check(archive.inputStream().use { unpack(it, home) }.bundleId == bundle)
+        } else check(home.mkdirs())
+        return session
+    }
+
     // backups() only rotates direct children, so manual saves cannot evict pre-import archives.
     fun manualDir(backupDir: File) = File(backupDir, "manual")
 

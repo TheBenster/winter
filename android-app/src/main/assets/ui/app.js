@@ -231,16 +231,17 @@ ${link('lic', T.lic, () => { lic = { names: S.licences, on: 0, text: '' }; go('l
     const backups = m.backups.map((file,i) => btn('restore'+i,'low',esc(file.slice(6,21).replace(/^(....)(..)(..)_(..)(..)(..)$/, '$1-$2-$3 · $4:$5:$6')), () => act('restoreMod',file),locked)).join('');
     return [BG.set,page(T.item.more,t('Mods','Моды'),
       toggle('safe',t('Safe Mode','Безопасный режим'),t('Skip all plugins without losing settings.','Отключить все моды, сохранив настройки.')) +
+      (S.experimental ? toggle('interiors','Seamless Interiors',t('Lake cabins · Next launch uses a temporary save copy','Дома у озера · На один запуск с копией сохранений')) : '') +
       toggle('scene',t('Scene names','Названия сцен'),t('Show the scene ID after traveling.','Показывать название сцены после перехода.')) +
       toggle('windows',t('Window diagnostics','Диагностика окон'),t('Check camera and shader APIs at launch.','Проверить камеру и шейдеры при запуске.')) +
       (S.experimental ? toggle('camera',t('Camera test','Тест камеры'),t('Next launch only · Mystery Lake outdoors · 45 s','Один запуск · На улице у Загадочного озера · 45 с')) : '') +
       `<h2 class="sec">${t('Restore pre-launch saves','Копии перед запуском')}</h2>${backups || t('No backups yet','Копий пока нет')}`,
       `<h2>${m.busy ? t('Backing up…','Копирование…') : locked ? t('Close the game first','Закройте игру') : m.safe ? t('Safe Mode on','Безопасный режим') : t('Survival only','Только выживание')}</h2>
-      <p class="pale">${t('Experimental. Winter keeps three backups before modded launches. See WinterMods in the log for results.','Перед запуском с модами сохраняются три последние копии. Результаты в журнале WinterMods.')}</p>
-      <h2>Seamless Interiors</h2><p class="pale">${S.experimental
-        ? t('Stand still outside at Mystery Lake. Compare FPS with a second offscreen camera. Windows are unchanged.','Стойте на месте у Загадочного озера. Тест сравнит частоту кадров со второй камерой. Окна не изменятся.')
-        : t('Window diagnostics only checks Unity methods.','Диагностика проверяет только методы Unity.')}</p>
-      <span class="soft">Seamless Interiors · karsontr13</span>`)];
+      ${S.experimental ? `<h2>Seamless Interiors</h2>
+      <p class="warn">${t('Progress in this mode ends when you quit.','Прогресс в этом режиме теряется при выходе.')}</p>
+      <p class="pale">${t('Walk up to a Mystery Lake cabin and tap Enter cabin. Use Leave cabin to go back outside. One cabin per launch.','У двери дома у Загадочного озера нажмите «Войти в дом». Для выхода нажмите «Выйти из дома». Один дом на запуск.')}</p>
+      <span class="soft">${t('Original mod by karsontr13','Автор мода — karsontr13')}</span>` : ''}
+      <p class="soft">${t('Winter keeps three backups before modded launches.','Winter хранит три копии перед запуском с модами.')}</p>`)];
   },
   lic() {
     const names = lic.names.map((n, i) => `<button type="button" class="${i === lic.on ? 'sel' : ''}" ${K('l' + i, () => { lic.on = i; act('licence', n); })}>${esc(n.replace(/\.(txt|md)$/, ''))}</button>`).join('');

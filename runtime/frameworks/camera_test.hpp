@@ -164,10 +164,10 @@ struct Camera {
         return main == get(source) || fail("player camera changed");
     }
 
-    bool start() {
+    bool start(bool manual = false) {
         P main = get(source);
         if (!valid(main)) return fail("no player camera");
-        P name = named ? string_new("WinterCameraTest") : nullptr;
+        P name = named ? string_new(manual ? "WinterWindow" : "WinterCameraTest") : nullptr;
         if (named && !name) return fail("camera name");
         P owner = object_new(go);
         if (!hold(root,owner)) return false;
@@ -183,7 +183,7 @@ struct Camera {
         if (!child || !parent) return fail("camera transforms");
         // The new transform starts at local identity. Unity follows the player and
         // schedules the render on every frame, independently of Winter's slow poll.
-        call(setParent,child,{parent,&off});
+        if (!manual) call(setParent,child,{parent,&off});
         call(copy,extra,{main});
         call(resetView,extra);
         call(resetProjection,extra);
@@ -193,15 +193,15 @@ struct Camera {
         if (failure) return false;
         P buffer = object_new(rt);
         if (!hold(texture,buffer)) return false;
-        int width = 640, height = 360, bits = 24, format = 2; // Unity RenderTextureFormat.ARGBHalf
+        int width = manual ? 480 : 640, height = manual ? 270 : 360, bits = 24, format = 2; // Unity RenderTextureFormat.ARGBHalf
         if (withFormat) call(rtCtor,buffer,{&width,&height,&bits,&format});
         else call(rtCtor,buffer,{&width,&height,&bits});
         if (!value<uint8_t>(create,buffer)) return fail("texture creation");
         call(setTarget,extra,{buffer});
         if (call(target,extra) != buffer) return fail("render target");
-        call(enable,extra,{&on});
+        call(enable,extra,{manual ? &off : &on});
         call(setActive,owner,{&on});
-        return healthy();
+        return manual ? !failure : healthy();
     }
     bool healthy() {
         P cam = get(camera), buffer = get(texture);

@@ -1,7 +1,7 @@
 #pragma once
 #include "../../mods/loader.hpp"
 #include "pause_save.hpp"
-#include "camera_test.hpp"
+#include "seamless_interiors.hpp"
 #include "../graphics/metal/metal_api.hpp"
 #include <mutex>
 
@@ -94,13 +94,14 @@ inline void tick() {
     if (!mask || !pause_save::symbols || !pthread_equal(pthread_self(),pause_save::mainThread)) return;
     static int64_t next = 0;
     static Snapshot snapshot;
+    static cabins::Session cabin;
     static winter_mods::Loader loader;
     static bool initialized = false, inside = false;
     auto time = pause_save::now();
     if (inside || time < next) return;
     inside = true;
     struct Exit { ~Exit() { inside = false; } } exit;
-    next = time + ((mask & 4u) ? 500 : 1500);
+    next = time + ((mask & 8u) ? (cabin.stage==cabins::Session::Inside ? 67 : 125) : (mask & 4u) ? 500 : 1500);
     if (!initialized) {
         if (!snapshot.init(*pause_save::symbols)) { requested = 0; return; }
         initialized = true;
@@ -108,7 +109,7 @@ inline void tick() {
     }
     if (!snapshot.api.thread_current()) return;
     std::string scene;
-    if ((mask & 5u) && snapshot.api.scene) {
+    if ((mask & 13u) && snapshot.api.scene) {
         for (auto ch : snapshot.api.activeScene()) scene += ch >= 32 && ch < 127 ? char(ch) : '?';
     }
     auto result = loader.tick(mask,{1,scene.c_str(),snapshot.caps});
@@ -118,6 +119,13 @@ inline void tick() {
     }
     publish(result);
     if ((mask & 4u) && !cameraTrial(snapshot,scene,time)) mask &= ~4u;
+    if (mask & 8u) {
+        if (!snapshot.api.scene) { publish("Seamless Interiors: scene unavailable"); mask &= ~8u; }
+        else {
+            publish(cabin.step(time,scene=="LakeRegion",pause_save::foreground,*pause_save::symbols));
+            if (cabin.stage==cabins::Session::Finished) mask &= ~8u;
+        }
+    }
     // The metadata probe runs only once.
     requested = mask & ~2u;
 }

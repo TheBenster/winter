@@ -157,6 +157,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var meters: GameMeters
     private lateinit var saveButton: android.widget.Button
     private var modsStarted = false
+    private var doorButton: android.widget.Button? = null
+    private var doorState = 0
+
+    private fun updateDoor() {
+        val button = doorButton ?: return
+        val state = if (resumed && hasWindowFocus() && !quitStarted && !gameReturned)
+            MachlatorJni.nativeCabinAction(false) else 0
+        if (state == doorState) return
+        doorState = state
+        button.visibility = if (state == 0) View.GONE else View.VISIBLE
+        button.isEnabled = state != 2
+        button.text = when (state) {
+            1 -> tr("Leave cabin", "Выйти из дома")
+            2 -> tr("Opening cabin…", "Открываем дом…")
+            else -> tr("Enter cabin", "Войти в дом")
+        }
+    }
     private var saveUnsupported = false
     private var savePending = false
 
@@ -254,6 +271,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             bottomMargin = (12 * resources.displayMetrics.density).toInt()
             marginEnd = bottomMargin
         })
+
+        if ((intent.getIntExtra("winter.mods",0) and 8) != 0) {
+            doorButton = android.widget.Button(this).apply {
+                visibility = View.GONE
+                setTextColor(Color.WHITE)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(35,51,64))
+                setOnClickListener {
+                    if (resumed && !quitStarted && !gameReturned) MachlatorJni.nativeCabinAction(true)
+                }
+            }
+            root.addView(doorButton, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = (12 * resources.displayMetrics.density).toInt()
+            })
+        }
 
         // What the runtime is busy with until the first frame, over the controls: its own keys take touches. Nothing on
         // it moves until this screen is up (settleScreen).
@@ -457,7 +490,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     hud.say(it, ms = if (it.contains("draws/frame")) 15000L else 5500L)
                 }
             }
-            if (!saveUnsupported && perfStats[1] > 0 && !quitStarted) {
+            if (doorButton != null) {
+                // Supply foreground state, but never offer the normal save control for a temporary HOME.
+                if (!quitStarted) MachlatorJni.nativePauseSaveStatus(resumed && hasWindowFocus())
+                updateDoor()
+            } else if (!saveUnsupported && perfStats[1] > 0 && !quitStarted) {
                 val status = MachlatorJni.nativePauseSaveStatus(resumed && hasWindowFocus())
                 if (status != 1) savePending = false
                 saveButton.visibility = if (status == 1 && resumed && !backupRunning) View.VISIBLE else View.GONE

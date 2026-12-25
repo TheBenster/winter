@@ -156,6 +156,25 @@ fun backupTests(work: File) {
 }
 
 // SavesTree: the document ids of the Files-app provider (SavesDocumentsProvider).
+fun cabinTests(work: File) {
+    val data = File(work, "game")
+    val home = File(data, "home")
+    val path = "Documents/test-slot"
+    write(home, path, "outdoor")
+    val zip = SaveArchive.backup(home, File(work,"backups"),INFO)!!
+    val session = SaveArchive.cabinSession(data,zip,INFO.bundleId)
+    val copy = File(session,"home")
+    eq("session starts with existing slot",File(copy,path).readText(),"outdoor")
+    write(copy,path,"parked")
+    eq("cabin autosave isolated",File(home,path).readText(),"outdoor")
+    SaveArchive.cabinSession(data,zip,INFO.bundleId)
+    eq("fresh slot on relaunch",File(copy,path).readText(),"outdoor")
+    SaveArchive.cabinSession(data,null,INFO.bundleId)
+    check("no stale slot on empty start",copy.isDirectory && !File(copy,path).exists())
+    check("wrong game rejected",runCatching { SaveArchive.cabinSession(data,zip,"other") }.isFailure)
+    eq("original still intact",File(home,path).readText(),"outdoor")
+}
+
 fun treeTests(work: File) {
     val games = File(work, "games")
     val key = "com.example.game"
@@ -232,6 +251,7 @@ fun main(args: Array<String>) {
     manifestTests()
     roundTripTests(work)
     backupTests(work)
+    cabinTests(File(work, "cabin"))
     treeTests(File(work, "tree"))
     println("$checks checks, $failures failed")
     if (failures != 0) System.exit(1)

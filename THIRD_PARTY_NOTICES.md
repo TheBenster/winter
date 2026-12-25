@@ -4,6 +4,18 @@ Winter is built from Machlator (<https://github.com/K1rAQu/Machlator>), whose co
 the MIT licence (`LICENSE`). This file lists third-party code that is part of the repository or the APK, its licence,
 and where it is used. It also lists projects that were only studied as references and contributed no code.
 
+## Seamless Interiors
+
+The experimental native cabin mode adapts work by karsontr13, used with the author's
+permission for this project. The door positions and rotations in `cabin_geometry.hpp`
+come from [InteriorCatalog.cs](https://github.com/karsontr13/TLD-Seamless-Interiors/blob/c3e8eb53a520a3deda6ad3e56f4bb5d6fa236918/Core/InteriorCatalog.cs).
+The room loading, indoor trigger, positioning, door and window implementations draw on
+InteriorTemplates, Environment, VanillaView, PortalMagicPatch, WindowOpenings and
+WindowPortals in the same revision. The permission covers this adaptation. The
+upstream project's code and data remain the author's.
+
+## Bundled notices
+
 The APK carries these texts under `assets/licenses/`:
 
 | File in the APK | Source in the repository / build |

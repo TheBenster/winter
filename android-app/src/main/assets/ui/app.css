@@ -116,3 +116,6 @@ button[disabled] { opacity: .4; }
 /* Keep the More page within the 1600 x 900 stage, including the log controls. */
 .left:has([data-k="battery"]) .sec { font-size: 32px; margin-top: 10px; }
 .left:has([data-k="battery"]) .act, .left:has([data-k="battery"]) .tog { min-height: 74px; }
+
+.left:has([data-k="interiors"]) .tog { min-height: 73px; }
+.left:has([data-k="interiors"]) .sec { margin-top: 14px; }
