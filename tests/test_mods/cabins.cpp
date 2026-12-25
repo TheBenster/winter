@@ -16,7 +16,8 @@ using H=uintptr_t;
 namespace {
 Session* s;
 int player, manager, cabin, child, operation, array;
-int holds, loads, moves, attached;
+int holds, loads, moves, attached, lightingReads, lightingWrites;
+int sceneIds[]={0,1,2}, maps;
 uint8_t yes=1, no=0;
 float scale=1;
 bool active, floorSafe, complete, blocked;
@@ -34,15 +35,26 @@ P invoke(P m,P self,P* args,P*) {
     if (m==s->setActive) {
         assert(self==&cabin);
         active=*static_cast<uint8_t*>(args[0]);
-    } else if (m==s->getScene) return &label;
-    else if (m==s->loaded) return loads>s->layer ? &yes : &no;
+    } else if (m==s->getScene) return &sceneIds[s->layer];
+    else if (m==s->loaded) return complete && loads>*static_cast<int*>(self) ? &yes : &no;
+    else if (m==s->getMaps) { ++lightingReads; return &maps; }
+    else if (m==s->putMaps) { ++lightingWrites; assert(args[0]==&maps); }
     else if (m==s->loadScene) {
         assert(!active && *static_cast<int*>(args[1])==1);
+        assert(!attached && lightingReads==1 && !lightingWrites);
         assert(label==std::string("LakeCabinD")+(loads==1?"_SANDBOX":loads==2?"_DLC01":""));
         ++loads;
         return &operation;
-    } else if (m==s->stateDone) return complete ? &yes : &no;
-    else if (m==s->roots) return &array;
+    } else if (m==s->stateDone) {
+        assert(!s->getScene && self==&operation);
+        return complete ? &yes : &no;
+    } else if (m==s->sceneResult) return &operation;
+    else if (m==s->resultScene) return &sceneIds[s->layer];
+    else if (m==s->roots) {
+        assert(loads==3 && lightingReads==2 && lightingWrites==1);
+        assert(self==&sceneIds[attached]);
+        return &array;
+    }
     else if (m==s->arrayItem) { assert(self==&array); return &child; }
     else if (m==s->goTransform) return self;
     else if (m==s->setParent) {
@@ -81,11 +93,12 @@ void bind(Session& t) {
     t.array_length=[](P)->uintptr_t{return 1;};
     for (auto* m : {&t.timeScale,&t.player,&t.manager,&t.alive,&t.pos,&t.rotation,&t.goCtor,&t.setActive,
                     &t.getScene,&t.loaded,&t.loadScene,&t.stateDone,&t.roots,&t.arrayItem,
+                    &t.getMaps,&t.putMaps,&t.sceneResult,&t.resultScene,
                     &t.goTransform,&t.setParent,&t.place,&t.raycast,&t.teleport}) *m=m;
     position=lake[6].leave;
     assert(!holds);
     active=blocked=false;
-    loads=moves=attached=0;
+    loads=moves=attached=lightingReads=lightingWrites=0;
     floorSafe=complete=true;
     prompt=Hidden; tap=Hidden;
 }
@@ -93,6 +106,7 @@ void run(int scenario) {
     machlator::loader::SymbolResolver symbols;
     Session session;
     bind(session);
+    if (scenario==2) session.getScene=nullptr; // stripped non-generic scene lookup
     int now=0;
     auto step=[&](bool region=true){now+=500; return session.step(now,region,true,symbols);};
     step(false);
@@ -108,12 +122,22 @@ void run(int scenario) {
     step();
     assert(loads==1 && action(Enter+6)==Loading && !moves);
     if (scenario==1) {
+        step();
         complete=false;
         step();
         now+=22000;
         assert(step().find("timeout")!=std::string::npos);
+        assert(!attached && lightingWrites==1);
+    } else if (scenario==3) {
+        step(); step(); step();
+        assert(session.stage==Session::Assembling);
+        --loads; // last scene disappeared before the assembly tick
+        assert(step().find("lost cabin scene")!=std::string::npos);
+        assert(lightingWrites==1 && !attached);
     } else {
         step(); step(); step();
+        assert(loads==3 && !attached && !active && !moves && !lightingWrites);
+        step();
         assert(loads==3 && attached==3 && active && !moves);
         if (scenario==2) floorSafe=false;
         step();
@@ -170,7 +194,7 @@ void travelTests() {
     assert(nearDoor(position)==&lakeCabinD && position.y>lakeCabinD.leave.y);
     assert(action(Travel)==((Enter+6)|CanReturn) && tap==Hidden);
     action(Enter+6); step();
-    for (int i=0;i<4;++i) step();
+    for (int i=0;i<5;++i) step();
     assert(active && action(Return)==Leave && tap==Hidden);
     action(Leave); step(); step();
     assert(!active && nearDoor(position)==&lakeCabinD);
@@ -224,7 +248,7 @@ int main() {
         }
         assert(!project(pane,pane.center+n,lens,nearClip));
     }
-    run(0); run(1); run(2);
+    run(0); run(1); run(2); run(3);
     travelTests();
     travelWithoutRoomLoader();
     std::cout<<"Cabin travel, return, entry, exit, projection and failure tests passed\n";

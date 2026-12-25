@@ -19,10 +19,11 @@ inline int action(int command) {
 
 struct Session : Bridge {
     Window window;
-    enum Stage { Outside, BringingIn, Landing, Inside, Finished };
+    enum Stage { Outside, BringingIn, Assembling, Landing, Inside, Finished };
     Stage stage=Outside;
     const Cabin* chosen=nullptr;
     Handle room{}, trigger{}, key{}, operation{};
+    Handle scenes[3]{};
     int layer=0;
     int64_t deadline=0, next=0;
     bool readyRoom=false, announced=false, bound=false, enteredSpace=false;
@@ -113,13 +114,13 @@ struct Session : Bridge {
         std::string scene=chosen->scene;
         if (layer==1) scene+="_SANDBOX";
         if (layer==2) scene+="_DLC01";
+        MLR_LOGI("WinterMods","SI: checking %s via %s",scene.c_str(),getScene?"SceneManager":"Addressables");
         P label=string_new(scene.c_str());
         if (!hold(key,label)) return false;
         // Never take ownership of a scene loaded by a normal door.
-        if (sceneRoots(label)) return fail("interior already loaded");
+        if (getScene && loadedScene(label)) return fail("interior already loaded");
         if (failure) return false;
-        captureLighting();
-        if (failure) return false;
+        MLR_LOGI("WinterMods","SI: calling LoadSceneAsync for %s",scene.c_str());
         P op=startScene(label);
         if (!hold(operation,op)) return false;
         deadline=now+20000;
@@ -129,21 +130,24 @@ struct Session : Bridge {
 
     // Parent only roots returned by the requested interior scene. The outdoor
     // scene remains active. This follows InteriorTemplates and Environment.cs.
-    bool collect(P objects) {
+    bool collect(int index,P objects) {
         P master=get(room);
         if (!valid(master)) return fail("lost cabin");
         P anchor=call(goTransform,master);
         if (!anchor) return fail("cabin transform");
         auto n=array_length(objects);
-        if ((!layer && !n) || n>8192) return fail("unexpected scene roots");
+        if ((!index && !n) || n>8192) return fail("unexpected scene roots");
+        MLR_LOGI("WinterMods","SI: attaching layer %d, %zu roots",index,size_t(n));
+        int moved=0;
         for (int i=0; i<int(n) && !failure; ++i) {
             P obj=element(objects,i);
-            if (!obj || obj==master) continue;
+            if (!valid(obj) || obj==master) continue;
             P t=call(goTransform,obj);
             if (!t) return fail("root transform");
             call(setParent,t,{anchor,&off});
+            ++moved;
         }
-        MLR_LOGI("WinterMods","SI: layer %d, %zu roots",layer,size_t(n));
+        if (!index && !moved) return fail("empty cabin");
         return !failure;
     }
 
@@ -171,6 +175,7 @@ struct Session : Bridge {
     }
 
     void activate(int64_t now) {
+        MLR_LOGI("WinterMods","SI: activating %s",chosen->id);
         P master=get(room);
         if (!valid(master)) { fail("cabin lost"); return; }
         P tr=call(goTransform,master);
@@ -185,34 +190,70 @@ struct Session : Bridge {
     }
     void loading(int64_t now) {
         if (now>deadline) { fail("interior load timeout"); return; }
-        P op=get(operation);
-        P data=op ? api.object_unbox(op) : nullptr;
-        if (!data) { fail("scene handle"); return; }
-        if (stateDone && !value<U8>(stateDone,data)) return;
-        bool failed=stateStatus && value<int>(stateStatus,data)==2;
+        P data=nullptr;
+        bool failed=false;
+        if (!getScene) {
+            P op=get(operation);
+            data=op ? api.object_unbox(op) : nullptr;
+            if (!data) { fail("scene handle"); return; }
+            if (!value<U8>(stateDone,data)) return;
+            failed=stateStatus && value<int>(stateStatus,data)==2;
+        }
         if (!failed) {
-            P objects=sceneRoots(get(key),data);
-            if (!objects || !collect(objects)) return;
+            P scene=loadedScene(get(key),data);
+            if (!scene || !hold(scenes[layer],scene)) return;
+            MLR_LOGI("WinterMods","SI: layer %d loaded",layer);
         } else if (!layer) { fail("Lake cabin load"); return; }
         else MLR_LOGW("WinterMods","SI: optional layer %d unavailable",layer);
-        restoreLighting();
         releaseOperation();
         if (failure) return;
         ++layer;
         if (layer<3) requestLayer(now);
-        else activate(now);
+        else stage=Assembling;
+    }
+    void assemble(int64_t now) {
+        // InteriorTemplates merges lighting once after all loads. Moving roots
+        // earlier disables objects while the other layers are still initializing.
+        MLR_LOGI("WinterMods","SI: restoring exterior lighting");
+        restoreLighting();
+        if (failure) return;
+        // Validate every loaded scene before any SetParent calls. A scene
+        // can disappear between activation and this tick.
+        for (auto& h : scenes) {
+            if (!h) continue;
+            P box=get(h);
+            P scene=box ? api.object_unbox(box) : nullptr;
+            if (!scene || !value<U8>(loaded,scene)) { fail("lost cabin scene"); return; }
+        }
+        for (int i=0;i<3;++i) {
+            if (!scenes[i]) continue;
+            MLR_LOGI("WinterMods","SI: reading roots for layer %d",i);
+            P box=get(scenes[i]);
+            P scene=box ? api.object_unbox(box) : nullptr;
+            P objects=scene ? call(roots,scene) : nullptr;
+            if (!objects) { fail("missing cabin roots"); return; }
+            if (!collect(i,objects)) return;
+            drop(scenes[i]);
+        }
+        activate(now);
     }
     bool land(Vec playerPos) {
         if (nearDoor(playerPos)!=chosen) return fail("moved away from door");
         Vec spawn=chosen->enter+lift;
+        MLR_LOGI("WinterMods","SI: checking entrance floor");
         if (groundRay || layerRay || raycast) {
             Vec origin=spawn+Vec{0,0.4f,0}, down{0,-1,0};
             if (!hit(origin,down,3.5f)) return fail("no floor at entrance");
         }
-        if (!readyRoom) window.locate(*chosen,get(room));
+        if (!readyRoom) {
+            MLR_LOGI("WinterMods","SI: scanning window renderers");
+            window.locate(*chosen,get(room));
+        }
         readyRoom=true;
+        MLR_LOGI("WinterMods","SI: positioning player inside");
         if (!move(spawn,face(chosen->origin-chosen->enter))) return false;
         stage=Inside;
+        MLR_LOGI("WinterMods","SI: applying indoor environment");
         indoor(true);
         MLR_LOGI("WinterMods","SI: entered %s in LakeRegion, indoor trigger %d",chosen->id,int(enteredSpace));
         return true;
@@ -245,6 +286,7 @@ struct Session : Bridge {
         }
         hasBookmark=false;
         releaseOperation();
+        for (auto& scene : scenes) drop(scene);
         if (bound) window.close();
         if (P obj=get(room); valid(obj)) call(setActive,obj,{&off});
         drop(room); drop(trigger);
@@ -275,13 +317,15 @@ struct Session : Bridge {
             return "Seamless Interiors: tap Travel to cabin or walk to a door";
         }
         int request=tap.exchange(Hidden);
-        if (stage==BringingIn) {
-            loading(now);
+        if (!focus || !(value<float>(timeScale)>0)) {
+            prompt=Hidden;
             if (failure) return finish(true);
             return {};
         }
-        if (!focus || !(value<float>(timeScale)>0)) {
-            prompt=Hidden;
+        if (stage==BringingIn || stage==Assembling) {
+            prompt=Loading;
+            if (stage==BringingIn) loading(now);
+            else assemble(now);
             if (failure) return finish(true);
             return {};
         }
@@ -331,12 +375,15 @@ struct Session : Bridge {
         returnPoint=p;
         returnFacing=face(p-door->origin);
         prompt=Loading;
+        MLR_LOGI("WinterMods","SI: Enter tapped for %s",chosen->id);
         if (readyRoom) activate(now);
         else {
             P master=make("Winter_LakeCabin");
             if (!hold(room,master)) return finish(true);
             call(setActive,master,{&off});
             stage=BringingIn;
+            MLR_LOGI("WinterMods","SI: capturing outdoor lighting");
+            captureLighting();
             if (failure || !requestLayer(now)) return finish(true);
         }
         if (failure) return finish(true);

@@ -57,13 +57,13 @@ struct Bridge : camera_test::Camera {
             stateDone=method(op,"get_IsDone",false,systemType("Boolean"));
             sceneResult=api.class_get_method_from_name(op,"get_Result",0);
             resultScene=nullptr;
-            if (sceneResult && api.matches(sceneResult,false,17)) {
+            if (sceneResult && api.matches(sceneResult,false,17) && !api.method_get_param_count(sceneResult)) {
                 P instance=api.class_from_type(api.method_get_return_type(sceneResult));
                 resultScene=method(instance,"get_Scene",false,sceneClass("Scene"));
             }
             stateStatus=nullptr;
             P status=api.class_get_method_from_name(op,"get_Status",0);
-            if (status && api.matches(status,false,17)) stateStatus=status;
+            if (status && api.matches(status,false,17) && !api.method_get_param_count(status)) stateStatus=status;
             if (!loadWithRelease) break;
         }
         return loadScene || fail("Addressables.LoadSceneAsync(object, additive)");
@@ -156,17 +156,20 @@ struct Bridge : camera_test::Camera {
         if (named) call(goCtor,obj,{string_new(label)}); else call(goCtor,obj);
         return failure ? nullptr : obj;
     }
-    P sceneRoots(P key,P completed=nullptr) {
+    // Prefer the non-generic Unity lookup. The generic handle's accessors can
+    // have metadata even when there is no usable AOT invoker for this instance.
+    // Keep the boxed Scene alive until all layers have finished integrating.
+    P loadedScene(P key,P completed=nullptr) {
         P box=nullptr;
-        // Resolve the exact returned Scene when Unity preserved the generic accessors.
-        if (completed && stateDone && resultScene) {
+        if (getScene) box=call(getScene,nullptr,{key});
+        else if (completed && stateDone && resultScene) {
             P result=call(sceneResult,completed);
-            if (result) box=call(resultScene,api.object_unbox(result));
+            P instance=result ? api.object_unbox(result) : nullptr;
+            if (!instance) { fail("missing SceneInstance"); return nullptr; }
+            box=call(resultScene,instance);
         }
-        if (!box) box=call(getScene,nullptr,{key});
         P s=box ? api.object_unbox(box) : nullptr;
-        if (!s || !value<U8>(loaded,s)) return nullptr;
-        return call(roots,s);
+        return s && value<U8>(loaded,s) ? box : nullptr;
     }
     bool move(Vec position,Rotation facing) {
         P pm=call(manager);
@@ -177,11 +180,7 @@ struct Bridge : camera_test::Camera {
     P startScene(P key) {
         int additive=1,priority=100,releaseMode=0;
         if (!loadWithRelease) return call(loadScene,nullptr,{key,&additive,&on,&priority});
-        P args[]={key,&additive,&releaseMode,&on,&priority};
-        P error=nullptr;
-        P op=api.runtime_invoke(loadScene,nullptr,args,&error);
-        if (error) { fail("LoadSceneAsync"); return nullptr; }
-        return op;
+        return call(loadScene,nullptr,{key,&additive,&releaseMode,&on,&priority});
     }
     // Restore outdoor lighting even if a later layer failed. Unity appends a
     // loaded scene's maps. Keep that suffix and put the outdoor prefix back.
