@@ -11,14 +11,18 @@ Run on its own to fetch and check them:  python tools/steam_libs.py
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPS = Path(os.environ.get("MACHLATOR_DEPS_DIR", ROOT / ".deps")).resolve() / "steam_libs"
 MAVEN = "https://repo1.maven.org/maven2"
+MIRRORS = (MAVEN, "https://maven-central.storage-download.googleapis.com/maven2",
+           "https://repo.maven.apache.org/maven2")
 
 # (group, artifact, version, file, bytes, sha256)
 LIBS = [
@@ -97,19 +101,33 @@ def fetch(download: bool = True) -> list[Path]:
     """Every library, present and matching its checksum; downloads what is missing. Raises SystemExit otherwise."""
     DEPS.mkdir(parents=True, exist_ok=True)
     out = []
+    mirrors = list(MIRRORS)
     for group, artifact, version, name, size, digest in LIBS:
         path = DEPS / name
         if not (path.is_file() and path.stat().st_size == size and sha256(path) == digest):
             if not download:
                 raise SystemExit(f"steam_libs: {name} is missing or differs, and downloading is off")
-            url = f"{MAVEN}/{group.replace('.', '/')}/{artifact}/{version}/{name}"
-            print(f">> downloading {url}", flush=True)
             tmp = path.with_suffix(".part")
-            req = urllib.request.Request(url, headers={"User-Agent": "winter-build"})
-            with urllib.request.urlopen(req) as r, open(tmp, "wb") as f:
-                while block := r.read(1 << 20):
-                    f.write(block)
-            if sha256(tmp) != digest:
+            # Shared Actions runners can hit a mirror's rate limit. Prefer the
+            # last working one for subsequent files in this build.
+            for base in tuple(mirrors):
+                url = f"{base}/{group.replace('.', '/')}/{artifact}/{version}/{name}"
+                print(f">> downloading {url}", flush=True)
+                req = urllib.request.Request(url, headers={"User-Agent": "winter-build"})
+                try:
+                    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+                        while block := r.read(1 << 20):
+                            f.write(block)
+                except (urllib.error.URLError, TimeoutError, http.client.IncompleteRead) as err:
+                    tmp.unlink(missing_ok=True)
+                    print(f">> {base} unavailable ({err})", flush=True)
+                    continue
+                mirrors.remove(base)
+                mirrors.insert(0, base)
+                break
+            else:
+                raise SystemExit(f"steam_libs: could not download {name} from Maven Central or its mirrors")
+            if tmp.stat().st_size != size or sha256(tmp) != digest:
                 tmp.unlink()
                 raise SystemExit(f"steam_libs: {name} from {url} does not match its recorded SHA-256; nothing was kept")
             tmp.replace(path)
